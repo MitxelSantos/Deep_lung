@@ -42,6 +42,12 @@ detectados, no falsos positivos. Sin aumento, la misma red obtuvo 84,3 %.
 Ese 84,3 % sí resultó creíble: rehecho en PyTorch, con partición por paciente, dio 84,0 %. Pero
 el promedio oculta una diferencia grande: AUC de 0,954 en LUNA16 y de 0,771 en LNDb.
 
+Con cubos de 24 mm y aumento aplicado bien (solo en entrenamiento, distinto en cada época), la
+misma red llegó a 90,4 % de exactitud y AUC de 0,965 [0,957 a 0,973], separando por paciente.
+El aumento sí ayuda; lo que no vale es medirlo sobre copias del mismo nódulo. En LUNA16 el AUC
+fue de 0,995, pero ahí los negativos son candidatos al azar, en su mayoría fáciles. LNDb, con
+0,795, sigue siendo el punto débil.
+
 ## 4. La exactitud de segmentación no era informativa
 
 El 95,59 % es exactitud por vóxel. Los parches se elegían con más de 5 % de nódulo, así que
