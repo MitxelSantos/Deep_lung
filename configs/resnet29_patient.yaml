@@ -1,0 +1,7 @@
+# Red de la tesis, con la partición correcta: ningún paciente se repite entre folds.
+name: resnet29_patient
+model: resnet29
+cubes: outputs/cubes48
+datasets: [luna16, lndb]
+split: patient
+size: 16

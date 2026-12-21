@@ -11,6 +11,7 @@ requires-python = ">=3.11"
 dependencies = ["numpy>=2.0"]
 
 [project.optional-dependencies]
+train = ["torch>=2.16", "monai", "pyyaml>=6"]
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
@@ -25,3 +26,10 @@ pythonpath = ["src"]
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# CUBLAS_WORKSPACE_CONFIG debe fijarse antes de importar torch
+"src/deeplung/train.py" = ["E402"]

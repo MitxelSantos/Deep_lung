@@ -1,0 +1,8 @@
+# Igual que resnet29_patient, pero separando por cubo como en la tesis.
+# Solo sirve para medir cuánto infla los resultados la fuga entre pacientes.
+name: resnet29_cube
+model: resnet29
+cubes: outputs/cubes48
+datasets: [luna16, lndb]
+split: cube
+size: 16

@@ -4,6 +4,7 @@ import numpy as np
 
 from deeplung.evaluate import (
     ScanResult,
+    auc_interval,
     cpm,
     cpm_interval,
     froc,
@@ -71,6 +72,13 @@ class ClassificationTest(unittest.TestCase):
         self.assertEqual(roc_auc([1, 1, 0, 0], [0.9, 0.8, 0.2, 0.1]), 1.0)
         self.assertEqual(roc_auc([1, 0], [0.5, 0.5]), 0.5)
         self.assertEqual(roc_auc([1, 0, 1, 0], [0.9, 0.8, 0.7, 0.1]), 0.75)
+
+    def test_auc_interval(self):
+        rng = np.random.default_rng(0)
+        y = np.tile([True, False], 100)
+        scores = y + rng.normal(size=200)
+        low, high = auc_interval(y, scores, np.repeat(np.arange(50), 4), n_boot=200)
+        self.assertTrue(low < roc_auc(y, scores) < high)
 
     def test_positive_is_nodule(self):
         scores = [0.9, 0.1, 0.2, 0.3, 0.1, 0.8]

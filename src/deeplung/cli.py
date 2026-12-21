@@ -23,9 +23,7 @@ def _scan_dir(root: Path, dataset: str) -> Path:
 def _findings(args, negatives: int = 0) -> list[Finding]:
     if args.dataset == "luna16":
         csvs = args.root / "LUNA/csv"
-        return load_luna(
-            csvs / "annotations.csv", csvs / "candidates_V2.csv", negatives, args.seed
-        )
+        return load_luna(csvs / "annotations.csv", csvs / "candidates_V2.csv", negatives, args.seed)
     if negatives:
         raise SystemExit("--negatives solo aplica a luna16; lndb ya incluye los suyos")
     return load_lndb(args.root / "LNDB/trainset_csv/trainNodules_gt.csv")

@@ -113,6 +113,23 @@ def roc_auc(is_nodule, scores) -> float:
     return float((below + up_to).mean() / 2 / len(neg))
 
 
+def auc_interval(
+    is_nodule, scores, patients, n_boot: int = 1000, seed: int = 0, level: float = 0.95
+) -> tuple[float, float]:
+    """Intervalo de confianza del AUC, remuestreando pacientes completos."""
+    y, s = np.asarray(is_nodule, dtype=bool), np.asarray(scores, dtype=float)
+    _, group = np.unique(np.asarray(patients), return_inverse=True)
+    rows = np.split(np.argsort(group, kind="stable"), np.cumsum(np.bincount(group))[:-1])
+    rng = np.random.default_rng(seed)
+    values = []
+    for _ in range(n_boot):
+        sample = np.concatenate([rows[i] for i in rng.integers(len(rows), size=len(rows))])
+        if 0 < y[sample].sum() < len(sample):
+            values.append(roc_auc(y[sample], s[sample]))
+    low, high = np.quantile(values, [(1 - level) / 2, (1 + level) / 2])
+    return float(low), float(high)
+
+
 def sensitivity_specificity(is_nodule, scores, threshold: float) -> tuple[float, float]:
     y = _both_classes(is_nodule)
     predicted = np.asarray(scores, dtype=float) >= threshold

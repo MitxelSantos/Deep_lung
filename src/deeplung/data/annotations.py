@@ -64,7 +64,5 @@ def load_lndb(nodules_gt_csv) -> list[Finding]:
         is_nodule = int(r["Nodule"]) == 1
         # En los no nódulos el volumen es un valor de relleno (3 mm), no una medida.
         diameter = 2 * (3 * float(r["Volume"]) / (4 * math.pi)) ** (1 / 3) if is_nodule else None
-        findings.append(
-            Finding("lndb", case, case, *xyz, diameter, is_nodule, int(r["AgrLevel"]))
-        )
+        findings.append(Finding("lndb", case, case, *xyz, diameter, is_nodule, int(r["AgrLevel"])))
     return findings
