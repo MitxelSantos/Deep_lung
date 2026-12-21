@@ -30,7 +30,19 @@ LNDB/trainset_csv/trainNodules_gt.csv, trainFolds.csv
 ```
 
 Fuentes: [LUNA16](https://luna16.grand-challenge.org/) y
-[LNDb](https://zenodo.org/records/8348419). Cada una tiene su propia licencia.
+[LNDb](https://zenodo.org/records/8348419), ambas con licencia CC BY 4.0 en Zenodo.
+
+Los archivos auxiliares (folds oficiales de LUNA16, script de evaluación, máscaras de LNDb y el
+detector preentrenado de MONAI) se descargan y verifican con:
+
+```powershell
+# Descarga unos 130 MB en data\external y escribe los folds oficiales
+python scripts\descargar_externos.py data\external
+
+# Descomprime el script de evaluación y las máscaras (tar viene con Windows)
+tar -xf data\external\luna16\evaluationScript.zip -C data\external\luna16
+tar -xf data\external\lndb\masks.rar -C data\external\lndb
+```
 
 ## Uso
 
@@ -60,8 +72,10 @@ deeplung cubes lndb --root "D:\ruta\a\los\datos" --out outputs\cubos --limit 12
 ## Decisiones
 
 - La partición es siempre por paciente. En LNDb se usan los cuatro folds oficiales.
-- Los folds de LUNA16 que genera `folds` **no son los oficiales**. Para comparar con otros
-  trabajos hay que usar los diez subconjuntos del reto.
+- En LUNA16 se usan los diez subconjuntos oficiales del reto (`folds luna16 --official`). Sin
+  ese archivo, `folds` genera otros y avisa que no son comparables con otros trabajos.
+- El FROC sigue el script oficial de LUNA16, incluido el límite de 100 detecciones por estudio.
+  En dos detecciones sintéticas dio las mismas siete sensibilidades que el script oficial.
 - LUNA16 identifica series y no pacientes, así que cada serie se trata como un paciente.
 - Los cubos se guardan en HU. La ventana de intensidad se aplica al entrenar.
 

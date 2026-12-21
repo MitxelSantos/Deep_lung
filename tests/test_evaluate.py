@@ -38,6 +38,22 @@ class MatchTest(unittest.TestCase):
         self.assertEqual((r.n_nodules, len(r.tp_scores), len(r.fp_scores)), (0, 0, 0))
         self.assertEqual(match_scan([], [], [[0, 0, 0]], [5]).n_nodules, 1)
 
+    def test_keeps_top_detections_like_official_script(self):
+        # 102 detecciones lejanas: se conservan las 100 de mayor puntaje.
+        far = [[100.0 + i, 0, 0] for i in range(102)]
+        scores = np.arange(102) / 102
+        r = match_scan(far, scores, [[0, 0, 0]], [6])
+        self.assertEqual(len(r.fp_scores), 100)
+        self.assertEqual(r.fp_scores.min(), scores[2])
+        # Los empates en el límite se descartan todos.
+        tied = match_scan(far[:3], [0.9, 0.5, 0.5], [], [], max_detections=2)
+        self.assertEqual(tied.fp_scores.tolist(), [0.9])
+        self.assertEqual(len(match_scan(far, scores, [], [], max_detections=None).fp_scores), 102)
+
+    def test_negative_ignore_diameter_means_10mm(self):
+        r = match_scan([[4.9, 0, 0], [5.1, 0, 0]], [0.5, 0.6], [], [], [[0, 0, 0]], [-1])
+        self.assertEqual(r.fp_scores.tolist(), [0.6])
+
     def test_rejects_nan(self):
         with self.assertRaises(ValueError):
             match_scan([[0, 0, 0]], [np.nan], [], [])

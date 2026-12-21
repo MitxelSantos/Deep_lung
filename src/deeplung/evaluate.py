@@ -22,13 +22,25 @@ class ScanResult:
     fp_scores: np.ndarray
 
 
+LUNA16_MAX_DETECTIONS = 100  # el script oficial descarta el resto de cada estudio
+LUNA16_DEFAULT_DIAMETER = 10.0  # para hallazgos ignorados sin diámetro (valor -1)
+
+
 def match_scan(
-    det_xyz, det_scores, nodule_xyz, nodule_diameters, ignore_xyz=(), ignore_diameters=()
+    det_xyz,
+    det_scores,
+    nodule_xyz,
+    nodule_diameters,
+    ignore_xyz=(),
+    ignore_diameters=(),
+    max_detections: int | None = LUNA16_MAX_DETECTIONS,
 ) -> ScanResult:
     """Empareja con la regla de LUNA16: acierto si la distancia es menor que el radio.
 
     Varias detecciones sobre un nódulo cuentan como una. Las que caen en hallazgos
-    ignorados no suman ni restan.
+    ignorados no suman ni restan. Como el script oficial, si hay más de ``max_detections``
+    se conservan las que superan el puntaje de la siguiente (los empates en el límite se
+    descartan). Un diámetro negativo vale 10 mm.
     """
     det = np.asarray(det_xyz, dtype=float).reshape(-1, 3)
     scores = np.asarray(det_scores, dtype=float).reshape(-1)
@@ -36,13 +48,17 @@ def match_scan(
         raise ValueError("Debe haber un puntaje por detección")
     if not np.all(np.isfinite(scores)):
         raise ValueError("Hay puntajes no finitos")
+    if max_detections is not None and len(scores) > max_detections:
+        keep = scores > np.sort(scores)[::-1][max_detections]
+        det, scores = det[keep], scores[keep]
 
     def hits(centers, diameters) -> np.ndarray:
         c = np.asarray(centers, dtype=float).reshape(-1, 3)
-        r = np.asarray(diameters, dtype=float).reshape(-1) / 2
-        if len(c) != len(r):
+        d = np.asarray(diameters, dtype=float).reshape(-1)
+        if len(c) != len(d):
             raise ValueError("Debe haber un diámetro por hallazgo")
-        return np.linalg.norm(det[:, None] - c[None], axis=-1) < r[None]
+        r2 = (np.where(d < 0, LUNA16_DEFAULT_DIAMETER, d) / 2) ** 2
+        return ((det[:, None] - c[None]) ** 2).sum(axis=-1) < r2[None]
 
     on_nodule = hits(nodule_xyz, nodule_diameters)
     on_ignored = hits(ignore_xyz, ignore_diameters).any(axis=1)

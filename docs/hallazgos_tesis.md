@@ -23,14 +23,24 @@ intensidad mediana en el centro pasa de -850 HU (aire) a -132 HU.
 
 La partición era por cubo. En una simulación de esa partición, cerca del 94 % de los cubos de
 prueba pertenecían a pacientes que también estaban en entrenamiento. En una de las versiones
-con aumento, además, las copias rotadas se crearon antes de separar.
+con aumento, además, las copias rotadas se crearon antes de separar: el mismo nódulo, girado,
+quedaba a ambos lados.
 
-**Corrección:** partición por paciente y `assert_disjoint`, que falla si hay repetidos.
+Al medirlo con la ResNet29 sin aumento (cinco folds, cubos corregidos), separar por cubo **no**
+mejoró el resultado: AUC de 0,883 frente a 0,911 separando por paciente, y exactitud de 81,1 %
+frente a 84,0 %. Con un nódulo por cubo, compartir paciente aportó poco. El riesgo real estaba
+en las copias rotadas del mismo nódulo.
+
+**Corrección:** partición por paciente, aumento de datos solo en entrenamiento y en cada época,
+y `assert_disjoint`, que falla si hay repetidos.
 
 ## 3. La cifra del 97 % tiene poco respaldo
 
 Se midió en 200 cubos, que incluyen rotaciones de un mismo nódulo. Los 6 errores son nódulos no
 detectados, no falsos positivos. Sin aumento, la misma red obtuvo 84,3 %.
+
+Ese 84,3 % sí resultó creíble: rehecho en PyTorch, con partición por paciente, dio 84,0 %. Pero
+el promedio oculta una diferencia grande: AUC de 0,954 en LUNA16 y de 0,771 en LNDb.
 
 ## 4. La exactitud de segmentación no era informativa
 

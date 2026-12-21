@@ -63,15 +63,20 @@ def check(args) -> None:
 
 
 def folds(args) -> None:
-    """Escribe el fold de cada paciente. En LNDb usa los oficiales."""
+    """Escribe el fold de cada paciente. Usa los oficiales si están disponibles."""
     series = _series(args)
     counts = Counter(f.patient_id for f in _findings(args) if f.is_nodule)
     if args.dataset == "lndb":
         assigned = load_lndb_folds(args.root / "LNDB/trainset_csv/trainFolds.csv")
-        if set(assigned) != set(series):
-            raise SystemExit("Los folds oficiales no coinciden con los volúmenes")
+    elif args.official:
+        # Generado por scripts/descargar_externos.py a partir de los subconjuntos del reto.
+        with open(args.official, newline="", encoding="utf-8") as f:
+            assigned = {r["patient_id"]: int(r["fold"]) for r in csv.DictReader(f)}
     else:
+        print("Aviso: folds generados, no los oficiales de LUNA16 (ver --official)")
         assigned = patient_folds({s: counts[s] for s in series}, args.n_folds, args.seed)
+    if set(assigned) != set(series):
+        raise SystemExit("Los folds no coinciden con los volúmenes")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with open(args.out, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
@@ -130,6 +135,7 @@ def main(argv=None) -> None:
             p.add_argument("--out", type=Path, required=True)
         if function is folds:
             p.add_argument("--n-folds", type=int, default=10, help="solo para luna16")
+            p.add_argument("--official", type=Path, help="CSV con los folds oficiales de luna16")
         if function is cubes:
             p.add_argument("--size", type=int, default=48, help="vóxeles por lado")
             p.add_argument("--spacing", type=float, default=1.0, help="mm por vóxel")
