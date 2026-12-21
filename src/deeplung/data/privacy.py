@@ -1,0 +1,83 @@
+"""Barreras técnicas para datos de pacientes.
+
+Reducen errores, pero no sustituyen el aval ético, la revisión jurídica ni el protocolo
+de anonimización. Ver docs/datos_clinicos.md.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+IDENTIFYING_KEYWORDS = frozenset(
+    """
+    PatientName PatientID OtherPatientIDs OtherPatientIDsSequence OtherPatientNames
+    PatientBirthDate PatientBirthTime PatientBirthName PatientMotherBirthName PatientAddress
+    PatientTelephoneNumbers PatientComments PatientInsurancePlanCodeSequence IssuerOfPatientID
+    MilitaryRank Occupation AccessionNumber StudyID StudyDate SeriesDate AcquisitionDate
+    ContentDate AcquisitionDateTime StudyTime SeriesTime AcquisitionTime ContentTime
+    InstanceCreationDate InstanceCreationTime AdmissionID AdmittingDate AdditionalPatientHistory
+    ReferringPhysicianName PerformingPhysicianName NameOfPhysiciansReadingStudy
+    PhysiciansOfRecord RequestingPhysician OperatorsName InstitutionName InstitutionAddress
+    InstitutionalDepartmentName StationName DeviceSerialNumber RequestAttributesSequence
+    StudyComments ImageComments
+    """.split()
+)
+
+
+class PrivacyError(RuntimeError):
+    """Se intentó usar datos de pacientes sin cumplir las condiciones."""
+
+
+@dataclass(frozen=True)
+class DataPolicy:
+    dataset: str
+    is_clinical: bool
+    approval_ref: str | None = None  # referencia del aval, nunca datos de pacientes
+
+
+PUBLIC = {name: DataPolicy(name, is_clinical=False) for name in ("luna16", "lndb")}
+
+
+def require_allowed(policy: DataPolicy) -> None:
+    """Datos clínicos: solo con aval y en un equipo marcado como del hospital.
+
+    El equipo se marca con DEEPLUNG_SITE=hospital. Por defecto se deniega, así que una GPU
+    alquilada solo puede abrir conjuntos públicos.
+    """
+    if not policy.is_clinical:
+        return
+    if not (policy.approval_ref or "").strip():
+        raise PrivacyError(f"{policy.dataset}: falta la referencia del aval escrito")
+    if os.environ.get("DEEPLUNG_SITE") != "hospital":
+        raise PrivacyError(f"{policy.dataset}: solo se puede abrir en un equipo del hospital")
+
+
+def _is_empty(value) -> bool:
+    return value is None or (hasattr(value, "__len__") and len(value) == 0)
+
+
+def remaining_identifiers(dataset) -> list[str]:
+    """Lista los campos de riesgo que aún tienen valor en un Dataset de pydicom.
+
+    Recorre también las secuencias anidadas y los campos privados. Devuelve nombres de
+    campos, nunca valores. Una lista vacía no demuestra que el estudio esté anonimizado: no
+    revisa los UID ni el texto escrito sobre la imagen.
+    """
+    found = set()
+    for element in dataset.iterall():
+        if _is_empty(element.value):
+            continue
+        if element.tag.is_private:
+            found.add("PrivateTag")
+        elif element.keyword in IDENTIFYING_KEYWORDS:
+            found.add(element.keyword)
+        elif element.keyword == "BurnedInAnnotation" and str(element.value).upper() != "NO":
+            found.add("BurnedInAnnotation")
+    return sorted(found)
+
+
+def require_deidentified(dataset) -> None:
+    fields = remaining_identifiers(dataset)
+    if fields:
+        raise PrivacyError("El DICOM conserva campos de riesgo: " + ", ".join(fields))
