@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+from contextlib import contextmanager
+
 from rich.console import Console
 from rich.progress import (
     BarColumn,
@@ -28,6 +31,27 @@ def make_progress() -> Progress:
         console=console,
         transient=False,
     )
+
+
+@contextmanager
+def keep_awake():
+    """Pide a Windows no suspender el equipo mientras corre una tarea larga.
+
+    No cambia la configuración de energía: la petición termina sola al salir (o si el proceso
+    muere). La pantalla sí puede apagarse. En otros sistemas no hace nada.
+    """
+    if sys.platform != "win32":
+        yield
+        return
+    import ctypes
+
+    es_continuous, es_system_required = 0x80000000, 0x00000001
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.SetThreadExecutionState(es_continuous | es_system_required)
+    try:
+        yield
+    finally:
+        kernel32.SetThreadExecutionState(es_continuous)
 
 
 def peak_ram_gb() -> float | None:
