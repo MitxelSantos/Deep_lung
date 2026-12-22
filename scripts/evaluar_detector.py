@@ -1,0 +1,125 @@
+"""Corre el RetinaNet preentrenado de MONAI en un fold de LUNA16 y calcula FROC y CPM.
+
+Guarda las detecciones de cada estudio apenas termina, así que si se interrumpe se puede
+volver a lanzar y sigue donde quedó. Al final escribe metrics.json.
+
+Uso (PowerShell, en la carpeta del proyecto):
+    python scripts\\evaluar_detector.py --root D:\\...\\Deep_Lung --fold 0
+"""
+
+import argparse
+import csv
+import json
+import time
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+
+from deeplung.evaluate import CPM_FP_RATES, cpm_interval, froc, match_scan
+
+EXTERNAL = Path("data/external")
+EVAL_DIR = EXTERNAL / "luna16/evaluation/evaluationScript/annotations"
+FIELDS = ["seriesuid", "coordX", "coordY", "coordZ", "sizeX", "sizeY", "sizeZ", "probability"]
+
+
+def read_csv(path):
+    with open(path, newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def by_series(rows, diameter_key="diameter_mm"):
+    out = defaultdict(lambda: ([], []))
+    for r in rows:
+        out[r["seriesuid"]][0].append([float(r[k]) for k in ("coordX", "coordY", "coordZ")])
+        out[r["seriesuid"]][1].append(float(r[diameter_key]))
+    return out
+
+
+def run_detector(series, root, weights, out_csv, roi):
+    import torch
+
+    from deeplung.data.volume import read_mhd
+    from deeplung.detect import detect, load_pretrained
+
+    done = {r["seriesuid"] for r in read_csv(out_csv)} if out_csv.exists() else set()
+    # Un estudio sin detecciones queda anotado en done.txt para no repetirlo
+    done_file = out_csv.with_name("done.txt")
+    if done_file.exists():
+        done |= set(done_file.read_text().split())
+    pending = [s for s in series if s not in done]
+    print(f"{len(series) - len(pending)} estudios ya hechos, faltan {len(pending)}", flush=True)
+    if not pending:
+        return
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    torch.backends.cudnn.benchmark = False
+    detector = load_pretrained(weights, device, roi)
+    new = not out_csv.exists()
+    with open(out_csv, "a", newline="", encoding="utf-8") as f, open(done_file, "a") as log:
+        writer = csv.writer(f)
+        if new:
+            writer.writerow(FIELDS)
+        for n, uid in enumerate(pending, 1):
+            start = time.perf_counter()
+            centers, sizes, scores = detect(detector, read_mhd(root / f"{uid}.mhd"), device)
+            for c, s, p in zip(centers, sizes, scores, strict=True):
+                writer.writerow([uid, *np.round(c, 3), *np.round(s, 2), f"{p:.6f}"])
+            f.flush()
+            log.write(uid + "\n")
+            log.flush()
+            secs = time.perf_counter() - start
+            print(f"{n}/{len(pending)}: {len(scores)} detecciones, {secs:.0f} s", flush=True)
+
+
+def evaluate(series, out_csv, with_nodules_only):
+    nodules = by_series(read_csv(EVAL_DIR / "annotations.csv"))
+    ignored = by_series(read_csv(EVAL_DIR / "annotations_excluded.csv"))
+    detections = defaultdict(lambda: ([], []))
+    for r in read_csv(out_csv):
+        detections[r["seriesuid"]][0].append([float(r[k]) for k in ("coordX", "coordY", "coordZ")])
+        detections[r["seriesuid"]][1].append(float(r["probability"]))
+    if with_nodules_only:
+        series = [s for s in series if s in nodules]
+    scans = [match_scan(*detections[s], *nodules[s], *ignored[s]) for s in series]
+    sens = froc(scans)
+    # En LUNA16 cada serie cuenta como un paciente
+    low, high = cpm_interval({sid: [scan] for sid, scan in zip(series, scans, strict=True)})
+    return {
+        "scans": len(scans),
+        "nodules": int(sum(s.n_nodules for s in scans)),
+        "detected_any_score": int(sum(len(s.tp_scores) for s in scans)),
+        "froc": {str(r): round(float(v), 4) for r, v in zip(CPM_FP_RATES, sens, strict=True)},
+        "cpm": round(float(sens.mean()), 4),
+        "cpm_ci95": [round(low, 4), round(high, 4)],
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, required=True, help="carpeta con LUNA/ y LNDB/")
+    parser.add_argument("--fold", type=int, default=0)
+    parser.add_argument("--weights", type=Path, default=EXTERNAL / "monai_retinanet/model.pt")
+    parser.add_argument("--folds", type=Path, default=EXTERNAL / "luna16/official_folds.csv")
+    parser.add_argument("--out", type=Path, default=Path("outputs/detector/monai_fold0"))
+    parser.add_argument("--roi", type=int, nargs=3, default=[192, 192, 80])
+    parser.add_argument("--solo-evaluar", action="store_true")
+    args = parser.parse_args()
+
+    series = sorted(r["patient_id"] for r in read_csv(args.folds) if int(r["fold"]) == args.fold)
+    args.out.mkdir(parents=True, exist_ok=True)
+    out_csv = args.out / "detections.csv"
+    if not args.solo_evaluar:
+        run_detector(series, args.root / "LUNA/Data", args.weights, out_csv, args.roi)
+    metrics = {
+        "fold": args.fold,
+        "roi": args.roi,
+        "all_scans": evaluate(series, out_csv, with_nodules_only=False),
+        "scans_with_nodules": evaluate(series, out_csv, with_nodules_only=True),
+    }
+    (args.out / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    print(json.dumps(metrics, indent=2))
+
+
+if __name__ == "__main__":
+    main()
