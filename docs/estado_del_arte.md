@@ -65,3 +65,31 @@ Conclusión: en este equipo se puede **evaluar** el detector preentrenado (unas 
 un fold de 89 estudios), pero **entrenarlo o ajustarlo** requiere una GPU alquilada de 16 GB o
 más, como indica el bundle (lote 4 de 192x192x80). El modelo publicado se entrenó con los folds
 1 a 9 de su partición, así que solo es válido evaluarlo en el fold 0.
+
+### Resultado en el subconjunto 0 (89 estudios, ninguno visto en entrenamiento)
+
+Comando: `python scripts\evaluar_detector.py` con ventana 192x192x80. FROC con la regla oficial
+de LUNA16 (acierto si la distancia es menor que el radio, hallazgos excluidos ignorados,
+100 detecciones por estudio).
+
+| Falsos positivos por estudio | 0,125 | 0,25 | 0,5 | 1 | 2 | 4 | 8 |
+|---|---|---|---|---|---|---|---|
+| Sensibilidad (89 estudios) | 0,623 | 0,679 | 0,750 | 0,759 | 0,804 | 0,804 | 0,821 |
+
+- **CPM: 0,748**, con intervalo del 95 % de 0,668 a 0,839 (bootstrap por paciente). Con solo
+  los 67 estudios que tienen nódulos da 0,746.
+- Encontró 92 de los 112 nódulos con algún puntaje. Los que pierde son sobre todo pequeños:
+
+| Diámetro | Nódulos | Encontrados | Con puntaje mayor que 0,5 |
+|---|---|---|---|
+| 3 a 6 mm | 40 | 27 | 24 |
+| 6 a 10 mm | 43 | 38 | 37 |
+| 10 a 20 mm | 27 | 25 | 24 |
+| 20 a 40 mm | 2 | 2 | 2 |
+
+Este CPM queda por debajo de los 0,84 a 0,88 que reportan los métodos actuales. No es una
+comparación justa todavía: la ficha de MONAI no publica CPM, y aquí se usó una ventana de
+192x192x80 en lugar de la de 512x512x192 del bundle, porque la GPU no da para más. La sensibilidad
+se estanca en 0,82 desde 2 falsos positivos, así que el límite son los nódulos que nunca
+detecta, no el umbral. El siguiente paso es repetir con la ventana del bundle en una GPU
+alquilada para saber cuánto se debe a la ventana.
