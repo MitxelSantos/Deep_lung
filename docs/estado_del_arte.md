@@ -46,3 +46,22 @@ ella existe [LUNA25](https://zenodo.org/records/14223624).
 
 Antes de usar pesos preentrenados hay que revisar su licencia y si vieron LUNA16, LIDC-IDRI o
 LNDb. De lo contrario, la prueba podría estar contaminada.
+
+## Detector de MONAI en la GTX 1650
+
+Medido con `scripts/medir_detector.py` (RetinaNet con ResNet50, 20,9 M de parámetros, fp32,
+torch 2.15 y MONAI 1.6.2). La GPU tiene unos 3 GB libres; lo que pasa de ahí, Windows lo
+manda a la RAM compartida y se vuelve muy lento.
+
+| Uso | Tamaño | Memoria | Tiempo |
+|---|---|---|---|
+| Inferencia | ventana 192x192x80 | 0,7 GB | ~100 s por estudio |
+| Inferencia | ventana 256x256x128 | 1,6 GB | ~130 s por estudio |
+| Inferencia | ventana 512x512x192 (la del bundle) | 9 GB | no cabe |
+| Entrenamiento | parche 192x192x80, lote 1 | 3,9 GB | 8 s por paso, no cabe |
+| Entrenamiento | parche 192x192x80, lote 2 | 7,6 GB | no cabe |
+
+Conclusión: en este equipo se puede **evaluar** el detector preentrenado (unas 2,5 horas para
+un fold de 89 estudios), pero **entrenarlo o ajustarlo** requiere una GPU alquilada de 16 GB o
+más, como indica el bundle (lote 4 de 192x192x80). El modelo publicado se entrenó con los folds
+1 a 9 de su partición, así que solo es válido evaluarlo en el fold 0.
