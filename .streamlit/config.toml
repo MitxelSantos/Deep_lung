@@ -5,3 +5,24 @@ headless = true
 
 [browser]
 gatherUsageStats = false
+
+# Tema oscuro, cómodo para ver cortes de TC. Sin fuentes de Google: el panel no pide nada fuera
+[theme]
+base = "dark"
+primaryColor = "#38BDF8"
+backgroundColor = "#0B1120"
+secondaryBackgroundColor = "#162033"
+textColor = "#E2E8F0"
+linkColor = "#7DD3FC"
+borderColor = "#2A3A52"
+codeBackgroundColor = "#162033"
+font = "sans-serif"
+baseRadius = "8px"
+metricValueFontSize = "1.9rem"
+paddingTop = "1rem"
+greenColor = "#22C55E"
+orangeColor = "#F97316"
+blueColor = "#38BDF8"
+chartCategoricalColors = ["#38BDF8", "#F97316", "#22C55E", "#A78BFA", "#F472B6", "#FACC15", "#94A3B8"]
+dataframeBorderColor = "#2A3A52"
+dataframeHeaderBackgroundColor = "#162033"

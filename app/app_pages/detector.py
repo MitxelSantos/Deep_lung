@@ -27,14 +27,22 @@ if not runs:
     )
     st.stop()
 
-name = st.selectbox("Corrida", runs, key="detector_run", bind="query-params")
+with st.container(horizontal=True, vertical_alignment="bottom"):
+    name = st.selectbox("Corrida", runs, key="detector_run", bind="query-params")
+    head = panel.load_detector_run(name)
+    if roi := head.config.get("roi"):
+        st.badge(f"Ventana {'x'.join(map(str, roi))}", icon=":material/crop_free:", color="blue")
+
+# Una corrida terminada ya no cambia: se deja de releer cada 10 segundos
+already_finished = head.finished
 st.caption(
-    "Se actualiza solo cada 10 segundos. Verde: nódulo anotado. Naranja: detección, con su "
-    "puntaje. Gris: hallazgo que el reto ignora."
+    ("Corrida terminada. " if already_finished else "Se actualiza sola cada 10 segundos. ")
+    + "En el visor, verde es un nódulo anotado, naranja una detección con su puntaje y gris un "
+    "hallazgo que el reto ignora."
 )
 
 
-@st.fragment(run_every="10s")
+@st.fragment(run_every=None if already_finished else "10s")
 def live():
     run = panel.load_detector_run(name)
     nodules, ignored = annotations()
@@ -44,13 +52,13 @@ def live():
     total_nodules = int(table["nódulos"].sum()) if len(table) else 0
     found = int(table["encontrados"].sum()) if len(table) else 0
     froc = panel.froc_table(results)
-    finished = len(run.done) >= run.total
+    final = (run.metrics or {}).get("all_scans") if run.finished else None
 
     with st.container(horizontal=True):
         st.metric("Estudios", f"{len(run.done)} de {run.total}", border=True)
         st.metric(
             "Tiempo restante",
-            "terminado" if finished else panel.format_duration(run.eta_seconds()),
+            "terminado" if run.finished else panel.format_duration(run.eta_seconds()),
             border=True,
             help="Promedio de los últimos estudios por los que faltan.",
         )
@@ -60,19 +68,29 @@ def live():
             border=True,
             help="Con cualquier puntaje, sobre los estudios ya hechos.",
         )
-        st.metric(
-            "CPM parcial",
-            "-" if froc is None else f"{froc['sensibilidad'].mean():.3f}",
-            border=True,
-            help="Sensibilidad media a 1/8, 1/4, 1/2, 1, 2, 4 y 8 falsos positivos por estudio.",
-        )
+        if final:
+            low, high = final["cpm_ci95"]
+            st.metric(
+                "CPM",
+                f"{final['cpm']:.3f}",
+                border=True,
+                help=f"IC 95 % de {low:.3f} a {high:.3f} (bootstrap por paciente).",
+            )
+        else:
+            st.metric(
+                "CPM parcial",
+                "-" if froc is None else f"{froc['sensibilidad'].mean():.3f}",
+                border=True,
+                help="Sensibilidad media a 1/8, 1/4, 1/2, 1, 2, 4 y 8 falsos positivos por "
+                "estudio.",
+            )
     st.progress(
         min(len(run.done) / max(run.total, 1), 1.0),
-        text=f"Última actualización {panel.age(run.last_update)}",
+        text=f"Último estudio terminado {panel.age(run.last_update)}",
     )
 
     left, right = st.columns([3, 2])
-    with left.card("FROC parcial", icon=":material/show_chart:", caption="Estudios ya hechos"):
+    with left.card("FROC", icon=":material/show_chart:", caption="Estudios ya hechos"):
         if froc is None:
             st.caption("Aparece cuando haya un estudio con nódulos.")
         else:
@@ -90,9 +108,53 @@ def live():
                     f"positivo por estudio a {froc['sensibilidad'].iloc[-1]:.0%} con 8"
                 ),
             )
-    with right.card("Por estudio", icon=":material/table_rows:", caption="El último arriba"):
-        shown = table.iloc[::-1].assign(estudio=lambda d: "…" + d["estudio"].str[-8:])
-        st.dataframe(shown, hide_index=True, height=300, alt="Resultado de cada estudio terminado")
+    sizes = panel.size_table(run, nodules)
+    with right.card(
+        "Por tamaño",
+        icon=":material/straighten:",
+        caption="Nódulos encontrados con cualquier puntaje",
+    ):
+        if not sizes["nódulos"].sum():
+            st.caption("Aparece cuando haya un estudio con nódulos.")
+        else:
+            worst = sizes.dropna().sort_values("sensibilidad").iloc[0]
+            st.echarts_chart(
+                {
+                    "tooltip": {"trigger": "axis", "valueFormatter": "percent"},
+                    "dataset": {"source": sizes[["diámetro", "sensibilidad"]].fillna(0)},
+                    "xAxis": {"type": "category", "name": "diámetro"},
+                    "yAxis": {"type": "value", "min": 0, "max": 1, "name": "sensibilidad"},
+                    "series": [{"type": "bar", "label": {"show": True, "formatter": "percent"}}],
+                },
+                height=300,
+                alt=(
+                    f"Sensibilidad por diámetro; la más baja es {worst['sensibilidad']:.0%} "
+                    f"en los nódulos de {worst['diámetro']} ({worst['encontrados']} de "
+                    f"{worst['nódulos']})"
+                ),
+            )
+
+    with st.card("Por estudio", icon=":material/table_rows:", caption="El último arriba"):
+        shown = table.iloc[::-1].assign(estudio=lambda d: "…" + d["estudio"].str[-12:])
+        st.dataframe(
+            shown,
+            hide_index=True,
+            height=250,
+            column_config={
+                "estudio": st.column_config.TextColumn(help="Final del SeriesInstanceUID"),
+                "nódulos": st.column_config.NumberColumn(help="Anotados en el estudio"),
+                "encontrados": st.column_config.ProgressColumn(
+                    help="Nódulos con alguna detección a menos de su radio",
+                    format="%d",
+                    min_value=0,
+                    max_value=max(int(table["nódulos"].max()), 1) if len(table) else 1,
+                ),
+                "falsos > 0,5": st.column_config.NumberColumn(
+                    help="Detecciones con puntaje mayor que 0,5 lejos de todo nódulo"
+                ),
+            },
+            alt="Resultado de cada estudio terminado, el último arriba",
+        )
 
 
 live()
@@ -103,7 +165,7 @@ if not done:
     st.caption("Aparece cuando termine el primer estudio.")
     st.stop()
 
-run = panel.load_detector_run(name)
+run = head if already_finished else panel.load_detector_run(name)
 nodules, ignored = annotations()
 root = run.config.get("root")
 if not root:
@@ -167,15 +229,35 @@ if not path.exists():
     st.error(f"No encuentro {path}", title="Falta el estudio")
     st.stop()
 vol = volume(str(path))
-z = target["xyz"][2]
+step = float(vol.spacing[2])
+with st.container(horizontal=True, vertical_alignment="bottom"):
+    window = st.segmented_control(
+        "Ventana",
+        list(panel.WINDOWS),
+        default="pulmón",
+        required=True,
+        key="viewer_window",
+        help="Pulmón: -1000 a 400 HU. Mediastino: -160 a 240 HU.",
+    )
+    slices = st.slider(
+        "Cortes desde el centro",
+        -15,
+        15,
+        0,
+        key=f"viewer_dz_{uid}_{choice}",
+        help=f"Cada corte son {step:.2f} mm. Sirve para ver dónde empieza y termina la marca.",
+    )
+dz = slices * step
+z = target["xyz"][2] + dz
+hu = panel.WINDOWS[window]
 full, zoom = st.columns([3, 2])
 full.image(
-    panel.render_slice(vol, target["xyz"], marks, scale=2),
-    caption=f"Corte axial en z = {z:.1f} mm",
-    alt=f"Corte axial completo con {label(target)} marcado",
+    panel.render_slice(vol, target["xyz"], marks, scale=2, window=hu, dz_mm=dz),
+    caption=f"Corte axial en z = {z:.1f} mm ({dz:+.1f} mm del centro)",
+    alt=f"Corte axial completo a {dz:+.1f} mm de {label(target)}",
 )
 zoom.image(
-    panel.render_slice(vol, target["xyz"], marks, half_mm=25, scale=6),
+    panel.render_slice(vol, target["xyz"], marks, half_mm=25, scale=6, window=hu, dz_mm=dz),
     caption="Acercamiento de 50 mm",
     alt=f"Acercamiento de 50 mm alrededor de {label(target)}",
 )

@@ -6,7 +6,7 @@ Uso (PowerShell, en la carpeta del proyecto):
 
 import streamlit as st
 
-st.set_page_config(layout="wide")
+st.set_page_config(page_title="deep-lung", page_icon=":material/pulmonology:", layout="wide")
 
 page = st.navigation(
     [

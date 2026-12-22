@@ -12,7 +12,9 @@ if not runs:
     st.stop()
 
 name = st.selectbox("Corrida", runs, key="training_run", bind="query-params")
-st.caption("Se actualiza solo cada 5 segundos mientras entrena.")
+# Una corrida con metrics.json ya terminó: se deja de releer cada 5 segundos
+already_finished = panel.load_run(name).metrics is not None
+st.caption("Corrida terminada." if already_finished else "Se actualiza sola cada 5 segundos.")
 
 
 def line_chart(df: pd.DataFrame, columns: list[str], y_name: str, alt: str, y_range=None):
@@ -33,7 +35,7 @@ def line_chart(df: pd.DataFrame, columns: list[str], y_name: str, alt: str, y_ra
     )
 
 
-@st.fragment(run_every="5s")
+@st.fragment(run_every=None if already_finished else "5s")
 def live():
     run = panel.load_run(name)
     if not run.histories:

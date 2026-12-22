@@ -118,10 +118,15 @@ class DetectorRun:
     seconds: list[float] = field(default_factory=list)
     started: float | None = None
     last_update: float | None = None
+    metrics: dict | None = None  # metrics.json, solo cuando la corrida terminó
 
     @property
     def total(self) -> int:
         return int(self.config.get("series", len(self.done)))
+
+    @property
+    def finished(self) -> bool:
+        return len(self.done) >= self.total
 
     def eta_seconds(self) -> float | None:
         remaining = self.total - len(self.done)
@@ -159,7 +164,14 @@ def load_detector_run(name: str, root: Path = DETECTOR) -> DetectorRun:
     started = (folder / "detections.csv").stat().st_ctime if done else None
     last = done_file.stat().st_mtime if done else None
     return DetectorRun(
-        name, _json(folder / "config.json") or {}, done, detections, seconds, started, last
+        name,
+        _json(folder / "config.json") or {},
+        done,
+        detections,
+        seconds,
+        started,
+        last,
+        _json(folder / "metrics.json"),
     )
 
 
@@ -203,6 +215,42 @@ def scan_table(run: DetectorRun, nodules, ignored) -> tuple[pd.DataFrame, list]:
     return pd.DataFrame(rows), results
 
 
+SIZE_BINS = ((3, 6), (6, 10), (10, 20), (20, 40))
+
+
+def size_table(run: DetectorRun, nodules, threshold: float = 0.5) -> pd.DataFrame:
+    """Nódulos encontrados por rango de diámetro, en los estudios ya hechos.
+
+    Un nódulo cuenta como encontrado si alguna detección cae a menos de su radio (la regla de
+    LUNA16), con cualquier puntaje o con puntaje mayor que ``threshold``.
+    """
+    groups = dict(tuple(run.detections.groupby("seriesuid")))
+    rows = []
+    for uid in run.done:
+        det = groups.get(uid)
+        for xyz, diameter in zip(*nodules.get(uid, ([], [])), strict=True):
+            best = 0.0
+            if det is not None:
+                d2 = ((det[["coordX", "coordY", "coordZ"]].to_numpy() - xyz) ** 2).sum(axis=1)
+                near = det["probability"].to_numpy()[d2 < (diameter / 2) ** 2]
+                best = float(near.max()) if len(near) else 0.0
+            rows.append((diameter, best))
+    out = []
+    for low, high in SIZE_BINS:
+        best = [b for d, b in rows if low <= d < high]
+        found = sum(b > 0 for b in best)
+        out.append(
+            {
+                "diámetro": f"{low} a {high} mm",
+                "nódulos": len(best),
+                "encontrados": found,
+                f"puntaje > {threshold:g}": sum(b > threshold for b in best),
+                "sensibilidad": found / len(best) if best else None,
+            }
+        )
+    return pd.DataFrame(out)
+
+
 def froc_table(results) -> pd.DataFrame | None:
     if not any(r.n_nodules for r in results):
         return None
@@ -220,18 +268,29 @@ def _to_gray(hu: np.ndarray, low: float = -1000.0, high: float = 400.0) -> np.nd
     return (np.clip((hu - low) / (high - low), 0, 1) * 255).astype(np.uint8)
 
 
+WINDOWS = {"pulmón": (-1000.0, 400.0), "mediastino": (-160.0, 240.0)}
+
+
 def render_slice(
-    volume: Volume, center_xyz, marks: list[dict], half_mm: float | None = None, scale: int = 1
+    volume: Volume,
+    center_xyz,
+    marks: list[dict],
+    half_mm: float | None = None,
+    scale: int = 1,
+    window: tuple[float, float] = WINDOWS["pulmón"],
+    dz_mm: float = 0.0,
 ) -> Image.Image:
     """Corte axial que pasa por ``center_xyz`` con círculos en las marcas visibles.
 
     Cada marca es un dict con xyz, diámetro (mm), color, texto y, si se quiere, ``below``
     para poner el texto debajo y que no tape el de otra marca. Con ``half_mm`` se recorta
-    un cuadrado alrededor del centro (zoom).
+    un cuadrado alrededor del centro (zoom). ``window`` son los límites en HU y ``dz_mm``
+    mueve el corte hacia arriba o abajo del centro.
     """
-    cx, cy, cz = volume.world_to_voxel(center_xyz)
+    x, y, z = center_xyz
+    cx, cy, cz = volume.world_to_voxel([x, y, z + dz_mm])
     k = int(np.clip(round(cz), 0, volume.array.shape[0] - 1))
-    gray = _to_gray(np.asarray(volume.array[k], dtype=np.float32))
+    gray = _to_gray(np.asarray(volume.array[k], dtype=np.float32), *window)
     x0 = y0 = 0
     if half_mm is not None:
         hx = int(half_mm / volume.spacing[0])

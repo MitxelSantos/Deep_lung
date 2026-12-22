@@ -49,6 +49,38 @@ def test_detector_eta_uses_recent_study_times(tmp_path):
     assert panel.froc_table(results)["sensibilidad"].iloc[-1] == 1.0
 
 
+def test_size_table_counts_nodules_by_diameter(tmp_path):
+    run = tmp_path / "d"
+    run.mkdir()
+    (run / "config.json").write_text(json.dumps({"series": 2}))
+    (run / "done.txt").write_text("a\nb\n")
+    (run / "detections.csv").write_text(
+        "seriesuid,coordX,coordY,coordZ,probability\na,0,0,0,0.9\na,50,0,0,0.3\n"
+    )
+    nodules = {
+        "a": ([[0.0, 0.0, 0.0], [51.0, 0.0, 0.0], [90.0, 0.0, 0.0]], [5.0, 8.0, 12.0]),
+        "c": ([[0.0, 0.0, 0.0]], [4.0]),  # estudio sin terminar: no cuenta
+    }
+    table = panel.size_table(panel.load_detector_run("d", tmp_path), nodules).set_index("diámetro")
+    assert table.loc["3 a 6 mm", "encontrados"] == 1
+    assert table.loc["6 a 10 mm", "encontrados"] == 1
+    assert table.loc["6 a 10 mm", "puntaje > 0.5"] == 0  # la detección cercana tiene 0,3
+    assert table.loc["10 a 20 mm", "sensibilidad"] == 0
+    assert table["nódulos"].sum() == 3
+
+
+def test_render_slice_window_and_offset():
+    array = np.full((20, 64, 64), -1000, dtype=np.int16)
+    array[15] = 0  # un corte con agua, a 10 mm del centro
+    volume = Volume(array, np.zeros(3), np.array([1.0, 1.0, 2.0]), np.eye(3))
+    center = [32.0, 32.0, 20.0]
+    lung = np.asarray(panel.render_slice(volume, center, [], dz_mm=10.0))
+    soft = np.asarray(panel.render_slice(volume, center, [], dz_mm=10.0, window=(-160, 240)))
+    assert lung[0, 0, 0] == int(1000 / 1400 * 255)  # 0 HU en la ventana de pulmón
+    assert soft[0, 0, 0] == int(160 / 400 * 255)  # y en la de mediastino
+    assert np.asarray(panel.render_slice(volume, center, []))[0, 0, 0] == 0  # aire en el centro
+
+
 def test_render_slice_marks_only_visible_planes():
     array = np.full((20, 64, 64), -1000, dtype=np.int16)
     volume = Volume(array, np.zeros(3), np.array([1.0, 1.0, 2.0]), np.eye(3))
