@@ -1,22 +1,80 @@
 # deep-lung
 
-Detección de nódulos pulmonares en tomografía computarizada, con evaluación por paciente.
+Detección de nódulos pulmonares en tomografía computarizada, rehecha de forma reproducible y
+evaluada por paciente.
 
 Este proyecto retoma el trabajo de grado de Jose Miguel Santos Naranjo (Universidad de Ibagué,
-2023) y lo rehace con PyTorch y métodos actuales. **Es software de investigación: no es un
-dispositivo médico ni debe usarse para diagnosticar.**
+2023, publicado en SPIE 11842) y lo rehace con PyTorch y MONAI. El objetivo no es solo repetir
+las cifras: es comprobar cuáles se sostienen cuando la evaluación se hace bien.
 
-## Estado
+**Es software de investigación: no es un dispositivo médico ni debe usarse para diagnosticar.**
 
-| Parte | Estado |
-|---|---|
-| Lectura de volúmenes con orientación, cubos en HU | Lista |
-| Particiones por paciente | Lista |
-| FROC, CPM, AUC e intervalos de confianza | Lista |
-| Barreras para datos clínicos | Primera versión |
-| Entrenamiento y modelos | Pendiente |
+## Resultados
 
-Aún no hay resultados de modelos nuevos.
+### Lo que se encontró al revisar la tesis
+
+| Hallazgo | Efecto | Corrección |
+|---|---|---|
+| Se perdía la orientación del volumen al recortar las HU | 245 de 1954 nódulos (12,5 %) quedaron fuera de su cubo y se usaron con la etiqueta «nódulo» | `Volume` conserva la orientación; pruebas con volúmenes rotados e invertidos |
+| Partición por cubo y copias rotadas creadas antes de separar | El mismo nódulo, girado, quedaba en entrenamiento y en prueba | Partición por paciente, aumento solo en entrenamiento y `assert_disjoint` |
+| Exactitud del 97 % medida en 200 cubos con rotaciones repetidas | Cifra con poco respaldo | Se reporta AUC con intervalo de confianza |
+| Exactitud de segmentación por vóxel (95,59 %) | Predecir solo fondo ya da casi 95 % | Se usará Dice |
+| Nunca se calculó la curva FROC | No había métrica comparable con otros trabajos | FROC y CPM con la regla oficial de LUNA16 |
+
+El detalle está en [hallazgos sobre la tesis](docs/hallazgos_tesis.md).
+
+### Clasificación de cubos (ResNet29 de la tesis, en PyTorch)
+
+Cinco folds, LUNA16 y LNDb juntos, cubos con la orientación corregida.
+
+| Variante | AUC (IC 95 %) | Exactitud |
+|---|---|---|
+| Tesis: partición por cubo, con aumento | no reportado | 97 % (no reproducible) |
+| Tesis: sin aumento | no reportado | 84,3 % |
+| Partición por cubo, sin aumento | 0,883 | 81,1 % |
+| Partición por paciente, sin aumento | 0,911 | 84,0 % |
+| Partición por paciente, cubo de 24 mm y aumento correcto | **0,965** (0,957 a 0,973) | **90,4 %** |
+
+El 84,3 % de la tesis sin aumento sí se reproduce (84,0 %). El aumento de datos ayuda de verdad,
+pero el 97 % no se sostiene. El promedio esconde una diferencia grande entre conjuntos: AUC de
+0,995 en LUNA16 y de 0,795 en LNDb, que sigue siendo el punto débil.
+
+### Detección en estudio completo (RetinaNet 3D de MONAI)
+
+Detector preentrenado de MONAI evaluado en el subconjunto 0 de LUNA16 (89 estudios que el
+modelo no vio al entrenar), con la regla oficial del reto.
+
+| Falsos positivos por estudio | 1/8 | 1/4 | 1/2 | 1 | 2 | 4 | 8 |
+|---|---|---|---|---|---|---|---|
+| Sensibilidad | 0,623 | 0,679 | 0,750 | 0,759 | 0,804 | 0,804 | 0,821 |
+
+- **CPM de 0,748**, con IC 95 % de 0,668 a 0,839 (bootstrap por paciente).
+- Pierde sobre todo los nódulos pequeños: encuentra 27 de 40 de 3 a 6 mm, frente a 38 de 43 de
+  6 a 10 mm.
+- Queda por debajo de los 0,84 a 0,88 que reportan los métodos actuales, pero la comparación
+  aún no es justa: la GPU de 4 GB obligó a usar una ventana de 192x192x80 en lugar de la de
+  512x512x192 del bundle. Repetirlo con la ventana completa es el siguiente paso.
+
+Las cifras de referencia y el plan de modelos están en
+[estado del arte](docs/estado_del_arte.md).
+
+## Panel en vivo
+
+Mientras algo entrena o detecta, un panel de Streamlit lee `outputs/` y se actualiza solo:
+
+- **Detector**: estudios hechos, tiempo restante, FROC y CPM parciales, sensibilidad por
+  tamaño de nódulo y un visor de cortes con los nódulos anotados y las detecciones, con ventana
+  de pulmón o mediastino y desplazamiento entre cortes.
+- **Entrenamiento**: curvas de pérdida y AUC por época y fold, y la comparación entre corridas.
+
+```powershell
+# PowerShell, en la carpeta del repositorio y con el entorno activado
+streamlit run app\streamlit_app.py
+# Se abre en http://127.0.0.1:8501; solo responde en este equipo
+```
+
+El panel muestra tomografías, así que `.streamlit/config.toml` lo deja escuchando solo en este
+equipo, sin enviar estadísticas de uso y sin cargar recursos externos.
 
 ## Datos
 
@@ -36,7 +94,7 @@ Los archivos auxiliares (folds oficiales de LUNA16, script de evaluación, másc
 detector preentrenado de MONAI) se descargan y verifican con:
 
 ```powershell
-# Descarga unos 130 MB en data\external y escribe los folds oficiales
+# PowerShell. Descarga unos 130 MB en data\external y escribe los folds oficiales
 python scripts\descargar_externos.py data\external
 
 # Descomprime el script de evaluación y las máscaras (tar viene con Windows)
@@ -83,20 +141,8 @@ python -m deeplung.train configs\resnet29_patient_aug.yaml
 python scripts\evaluar_detector.py --root "D:\ruta\a\los\datos" --fold 0
 ```
 
-### Panel en vivo
-
-Mientras algo entrena o detecta, el panel lee `outputs/` y se actualiza solo: curvas de pérdida
-y AUC por época, avance del detector con tiempo restante, FROC parcial y un visor de cortes con
-los nódulos anotados y las detecciones.
-
-```powershell
-# En otra terminal de PowerShell, en la carpeta del repositorio, con el entorno activado
-streamlit run app\streamlit_app.py
-# Se abre en http://127.0.0.1:8501; solo responde en este equipo
-```
-
-El panel muestra tomografías, así que `.streamlit/config.toml` lo deja escuchando solo en este
-equipo y sin enviar estadísticas de uso. Con datos de pacientes, corre en el equipo del hospital.
+Con una GTX 1650 de 4 GB se puede evaluar el detector (unas 2,5 horas por fold), pero
+entrenarlo requiere una GPU de 16 GB o más.
 
 ## Decisiones
 
@@ -107,12 +153,20 @@ equipo y sin enviar estadísticas de uso. Con datos de pacientes, corre en el eq
   En dos detecciones sintéticas dio las mismas siete sensibilidades que el script oficial.
 - LUNA16 identifica series y no pacientes, así que cada serie se trata como un paciente.
 - Los cubos se guardan en HU. La ventana de intensidad se aplica al entrenar.
+- Semillas y versiones fijas (torch 2.15.0, MONAI 1.6.2) para que los resultados se repitan.
 
-## Documentación
+## Datos clínicos
 
-- [Hallazgos sobre la tesis](docs/hallazgos_tesis.md)
-- [Estado del arte y plan de modelos](docs/estado_del_arte.md)
-- [Reglas para datos clínicos](docs/datos_clinicos.md)
+Una fase futura contempla ajustar el modelo con estudios de un hospital. Eso solo ocurrirá con
+aprobación del comité de ética, con los estudios anonimizados dentro del hospital y sin que
+salgan de él. El código ya incluye una barrera que impide abrir datos clínicos fuera de un
+equipo marcado como del hospital. Ver [reglas para datos clínicos](docs/datos_clinicos.md).
+
+## Pendiente
+
+- Repetir el detector con la ventana del bundle (512x512x192) en una GPU alquilada.
+- Imagen de Docker y registro de experimentos con MLflow.
+- Reducción de falsos positivos y segmentación con nnU-Net en LNDb.
 
 ## Publicaciones de origen
 
