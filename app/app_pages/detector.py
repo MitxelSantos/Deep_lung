@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -161,7 +162,8 @@ if not done:
 
 run = head if already_finished else panel.load_detector_run(name)
 nodules, ignored = annotations()
-root = run.config.get("root")
+# En Docker los datos están en /datos; DEEPLUNG_DATOS manda sobre la ruta guardada en la corrida
+root = os.environ.get("DEEPLUNG_DATOS") or run.config.get("root")
 if not root:
     st.warning("La corrida no guardó la carpeta de datos (config.json).", title="Sin imágenes")
     st.stop()

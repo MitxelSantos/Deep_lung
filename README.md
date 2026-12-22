@@ -148,6 +148,33 @@ python scripts\evaluar_detector.py --root "D:\ruta\a\los\datos" --fold 0
 Con una GTX 1650 de 4 GB se puede evaluar el detector (unas 2,5 horas por fold), pero
 entrenarlo requiere una GPU de 16 GB o más.
 
+### Con Docker
+
+La misma imagen corre en una GPU local, en una alquilada o solo con CPU. Los datos no entran
+en la imagen: se montan solo para lectura y lo único que se escribe es `outputs/`. Para usar
+la GPU hace falta el controlador de NVIDIA y Docker Desktop con WSL 2 (o el NVIDIA Container
+Toolkit en Linux).
+
+```powershell
+# PowerShell, en la carpeta del repositorio. Carpeta con LUNA/ y LNDB/
+$env:DEEPLUNG_DATOS = "D:\ruta\a\los\datos"
+
+# Construir la imagen con CUDA 13.2 (pesa varios GB) y correr las pruebas
+docker compose build
+docker compose run --rm pruebas
+
+# Detector en el subconjunto 0; en una GPU de 16 GB o más, con la ventana del bundle
+docker compose run --rm detector
+docker compose run --rm detector --roi 512 512 192 --out outputs/detector/monai_fold0_roi512
+
+# Panel en http://127.0.0.1:8501 (solo responde en este equipo)
+docker compose up panel
+```
+
+Sin GPU: `docker build -t deeplung:cpu --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu .`.
+La integración continua construye esa variante y corre las pruebas y el panel dentro de ella.
+Las versiones de todas las dependencias están fijas en `requirements/constraints.txt`.
+
 ## Decisiones
 
 - La partición es siempre por paciente. En LNDb se usan los cuatro folds oficiales.
@@ -171,8 +198,8 @@ equipo marcado como del hospital. Ver [reglas para datos clínicos](docs/datos_c
 
 ## Pendiente
 
-- Repetir el detector con la ventana del bundle (512x512x192) en una GPU alquilada.
-- Imagen de Docker y registro de experimentos con MLflow.
+- Repetir el detector con la ventana del bundle (512x512x192) en una GPU de 16 GB o más.
+- Registro de experimentos con MLflow.
 - Reducción de falsos positivos y segmentación con nnU-Net en LNDb.
 
 ## Publicaciones de origen

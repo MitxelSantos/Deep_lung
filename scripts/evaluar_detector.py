@@ -122,9 +122,20 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("outputs/detector/monai_fold0"))
     parser.add_argument("--roi", type=int, nargs=3, default=[192, 192, 80])
     parser.add_argument("--solo-evaluar", action="store_true")
+    parser.add_argument(
+        "--series",
+        type=Path,
+        help="archivo con un seriesuid por línea, para correr solo esos estudios del fold "
+        "(sirve para experimentos; el FROC de un subconjunto no es comparable con el del fold)",
+    )
     args = parser.parse_args()
 
     series = sorted(r["patient_id"] for r in read_csv(args.folds) if int(r["fold"]) == args.fold)
+    if args.series:
+        wanted = set(args.series.read_text(encoding="utf-8").split())
+        if missing := wanted - set(series):
+            raise SystemExit(f"{len(missing)} estudios de --series no están en el fold {args.fold}")
+        series = [s for s in series if s in wanted]
     args.out.mkdir(parents=True, exist_ok=True)
     out_csv = args.out / "detections.csv"
     # Lo lee el panel para mostrar el avance y abrir las imágenes
@@ -132,6 +143,7 @@ def main():
         "fold": args.fold,
         "roi": args.roi,
         "series": len(series),
+        "subset": str(args.series) if args.series else None,
         "root": str(args.root.resolve()),
         "weights": str(args.weights),
     }

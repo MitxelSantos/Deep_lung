@@ -17,3 +17,18 @@ jobs:
       - run: pip install -e ".[train,panel,dev]"
       - run: ruff check .
       - run: pytest
+
+  docker:
+    # La misma imagen que corre con GPU, construida aquí para CPU
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t deeplung:cpu --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu .
+      - run: docker run --rm deeplung:cpu
+      - name: El panel arranca dentro del contenedor
+        run: |
+          docker run -d --name panel -p 127.0.0.1:8501:8501 deeplung:cpu \
+            streamlit run app/streamlit_app.py --server.address=0.0.0.0
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8501/_stcore/health && break; sleep 2; done
+          curl -sf http://127.0.0.1:8501/_stcore/health
+          docker rm -f panel

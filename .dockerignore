@@ -1,0 +1,25 @@
+# Nada de datos, resultados ni entornos locales entra en la imagen
+data/
+outputs/
+mlruns/
+.venv/
+.git/
+.github/
+docs/img/
+CLAUDE.md
+.env
+**/__pycache__/
+**/*.egg-info/
+.pytest_cache/
+.ruff_cache/
+*.npy
+*.npz
+*.mhd
+*.raw
+*.dcm
+*.nii
+*.nii.gz
+*.csv
+*.pt
+*.pth
+*.ckpt

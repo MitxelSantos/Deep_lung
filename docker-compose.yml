@@ -1,0 +1,47 @@
+# Servicios de deep-lung. La carpeta de datos (con LUNA/ y LNDB/) se indica con DEEPLUNG_DATOS,
+# en el entorno o en un archivo .env junto a este (está en .gitignore). Ejemplo en PowerShell:
+#   $env:DEEPLUNG_DATOS = "D:\ruta\a\los\datos"
+#
+#   docker compose run --rm pruebas                 # pruebas, sin datos ni GPU
+#   docker compose run --rm detector                # detector en el subconjunto 0, ventana local
+#   docker compose run --rm detector --roi 512 512 192 --out outputs/detector/monai_fold0_roi512
+#   docker compose up panel                         # panel en http://127.0.0.1:8501
+#
+# Los datos se montan solo para lectura. Lo único que se escribe es outputs/.
+
+x-datos: &datos
+  - ${DEEPLUNG_DATOS:?Falta DEEPLUNG_DATOS, la carpeta con LUNA/ y LNDB/}:/datos:ro
+  - ./data:/app/data:ro
+  - ./outputs:/app/outputs
+
+services:
+  pruebas:
+    build: .
+    image: deeplung
+    command: pytest -q
+
+  detector:
+    image: deeplung
+    volumes: *datos
+    environment:
+      DEEPLUNG_DATOS: /datos
+    entrypoint: ["python", "scripts/evaluar_detector.py", "--root", "/datos"]
+    command: ["--fold", "0"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  panel:
+    image: deeplung
+    volumes: *datos
+    environment:
+      DEEPLUNG_DATOS: /datos
+    # Dentro del contenedor escucha en todas sus interfaces, pero el puerto solo se publica
+    # en 127.0.0.1: el panel sigue sin ser visible desde otros equipos
+    command: streamlit run app/streamlit_app.py --server.address=0.0.0.0
+    ports:
+      - "127.0.0.1:8501:8501"
