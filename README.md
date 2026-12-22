@@ -148,6 +148,25 @@ python scripts\evaluar_detector.py --root "D:\ruta\a\los\datos" --fold 0
 Con una GTX 1650 de 4 GB se puede evaluar el detector (unas 2,5 horas por fold), pero
 entrenarlo requiere una GPU de 16 GB o más.
 
+### Registro de corridas con MLflow
+
+Cada entrenamiento y cada corrida del detector se registran solos en MLflow al terminar:
+parámetros, métricas (también por época y fold) y archivos de resultados. Se guardan en
+`outputs/mlflow/` (fuera de git) y con la telemetría de MLflow apagada. Es opcional: sin el
+extra `tracking`, o con `DEEPLUNG_MLFLOW=0`, no se registra nada.
+
+```powershell
+# Instalar el extra y registrar las corridas que ya estaban en outputs/
+pip install -e ".[tracking]"
+python scripts\registrar_mlflow.py
+
+# Ver y comparar las corridas en http://127.0.0.1:5000
+mlflow ui --backend-store-uri sqlite:///outputs/mlflow/mlflow.db
+```
+
+Con `MLFLOW_TRACKING_URI` se puede apuntar a otro servidor, por ejemplo uno junto a una GPU
+alquilada.
+
 ### Con Docker
 
 La misma imagen corre en una GPU local, en una alquilada o solo con CPU. Los datos no entran
@@ -199,7 +218,6 @@ equipo marcado como del hospital. Ver [reglas para datos clínicos](docs/datos_c
 ## Pendiente
 
 - Repetir el detector con la ventana del bundle (512x512x192) en una GPU de 16 GB o más.
-- Registro de experimentos con MLflow.
 - Reducción de falsos positivos y segmentación con nnU-Net en LNDb.
 
 ## Publicaciones de origen

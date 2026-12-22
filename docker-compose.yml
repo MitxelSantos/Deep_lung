@@ -6,6 +6,7 @@
 #   docker compose run --rm detector                # detector en el subconjunto 0, ventana local
 #   docker compose run --rm detector --roi 512 512 192 --out outputs/detector/monai_fold0_roi512
 #   docker compose up panel                         # panel en http://127.0.0.1:8501
+#   docker compose up mlflow                        # corridas en http://127.0.0.1:5000
 #
 # Los datos se montan solo para lectura. Lo único que se escribe es outputs/.
 
@@ -45,3 +46,15 @@ services:
     command: streamlit run app/streamlit_app.py --server.address=0.0.0.0
     ports:
       - "127.0.0.1:8501:8501"
+
+  mlflow:
+    image: deeplung
+    volumes:
+      - ./outputs:/app/outputs
+    environment:
+      MLFLOW_DISABLE_TELEMETRY: "true"
+    command: >
+      mlflow ui --backend-store-uri sqlite:///outputs/mlflow/mlflow.db
+      --host 0.0.0.0 --port 5000
+    ports:
+      - "127.0.0.1:5000:5000"

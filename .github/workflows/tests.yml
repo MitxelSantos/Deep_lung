@@ -14,7 +14,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e ".[train,panel,dev]"
+      - run: pip install -e ".[train,panel,dev,tracking]"
       - run: ruff check .
       - run: pytest
 

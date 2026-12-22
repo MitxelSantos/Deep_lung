@@ -18,6 +18,7 @@ import numpy as np
 
 from deeplung.evaluate import CPM_FP_RATES, cpm_interval, froc, match_scan
 from deeplung.progress import make_progress, peak_ram_gb
+from deeplung.tracking import log_detector_run
 
 EXTERNAL = Path("data/external")
 EVAL_DIR = EXTERNAL / "luna16/evaluation/evaluationScript/annotations"
@@ -116,7 +117,13 @@ def evaluate(series, out_csv, with_nodules_only):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True, help="carpeta con LUNA/ y LNDB/")
-    parser.add_argument("--fold", type=int, default=0)
+    parser.add_argument(
+        "--fold",
+        type=int,
+        nargs="+",
+        default=[0],
+        help="subconjuntos de LUNA16; el modelo publicado solo vale como prueba en el 0",
+    )
     parser.add_argument("--weights", type=Path, default=EXTERNAL / "monai_retinanet/model.pt")
     parser.add_argument("--folds", type=Path, default=EXTERNAL / "luna16/official_folds.csv")
     parser.add_argument("--out", type=Path, default=Path("outputs/detector/monai_fold0"))
@@ -130,17 +137,19 @@ def main():
     )
     args = parser.parse_args()
 
-    series = sorted(r["patient_id"] for r in read_csv(args.folds) if int(r["fold"]) == args.fold)
+    series = sorted(r["patient_id"] for r in read_csv(args.folds) if int(r["fold"]) in args.fold)
     if args.series:
         wanted = set(args.series.read_text(encoding="utf-8").split())
         if missing := wanted - set(series):
-            raise SystemExit(f"{len(missing)} estudios de --series no están en el fold {args.fold}")
+            raise SystemExit(
+                f"{len(missing)} estudios de --series no están en los folds {args.fold}"
+            )
         series = [s for s in series if s in wanted]
     args.out.mkdir(parents=True, exist_ok=True)
     out_csv = args.out / "detections.csv"
     # Lo lee el panel para mostrar el avance y abrir las imágenes
     run_info = {
-        "fold": args.fold,
+        "fold": args.fold[0] if len(args.fold) == 1 else args.fold,
         "roi": args.roi,
         "series": len(series),
         "subset": str(args.series) if args.series else None,
@@ -151,12 +160,13 @@ def main():
     if not args.solo_evaluar:
         run_detector(series, args.root / "LUNA/Data", args.weights, out_csv, args.roi)
     metrics = {
-        "fold": args.fold,
+        "fold": args.fold[0] if len(args.fold) == 1 else args.fold,
         "roi": args.roi,
         "all_scans": evaluate(series, out_csv, with_nodules_only=False),
         "scans_with_nodules": evaluate(series, out_csv, with_nodules_only=True),
     }
     (args.out / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    log_detector_run(args.out)  # en MLflow, si está instalado
     print(json.dumps(metrics, indent=2))
 
 

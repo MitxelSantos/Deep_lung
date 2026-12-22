@@ -36,7 +36,7 @@ RUN pip install torch==2.15.0 torchvision==0.29.2 --index-url ${TORCH_INDEX}
 
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
-RUN pip install -c requirements/constraints.txt -e ".[train,panel,dev]"
+RUN pip install -c requirements/constraints.txt -e ".[train,panel,dev,tracking]"
 
 COPY app ./app
 COPY scripts ./scripts

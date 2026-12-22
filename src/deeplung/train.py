@@ -28,6 +28,7 @@ from deeplung.data.splits import assert_disjoint, patient_folds
 from deeplung.evaluate import auc_interval, roc_auc, sensitivity_specificity
 from deeplung.models import build_model
 from deeplung.progress import console, make_progress
+from deeplung.tracking import log_training_run
 
 
 @dataclass(frozen=True)
@@ -288,6 +289,7 @@ def run(config: Config, out_root: Path, show_progress: bool = True) -> dict:
     if device.type == "cuda":
         result["peak_gpu_mb"] = round(torch.cuda.max_memory_allocated() / 2**20)
     (out / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    log_training_run(out)  # en MLflow, si está instalado
     return result
 
 
