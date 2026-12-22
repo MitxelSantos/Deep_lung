@@ -34,3 +34,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .ipynb_checkpoints/
+
+# Instrucciones locales para Claude: no se publican
+CLAUDE.md
