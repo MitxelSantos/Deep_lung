@@ -69,6 +69,36 @@ def test_size_table_counts_nodules_by_diameter(tmp_path):
     assert table["nódulos"].sum() == 3
 
 
+def test_viewer_marks_classify_with_luna16_rule():
+    import pandas as pd
+
+    det = pd.DataFrame(
+        {
+            "coordX": [0.0, 30.0, 60.0],
+            "coordY": [0.0, 0.0, 0.0],
+            "coordZ": [0.0, 0.0, 0.0],
+            "probability": [0.9, 0.8, 0.7],
+        }
+    )
+    nodules = ([[1.0, 0.0, 0.0], [100.0, 0.0, 0.0]], [6.0, 8.0])
+    ignored = ([[31.0, 0.0, 0.0]], [-1.0])  # sin diámetro: vale 10 mm
+    marks = panel.viewer_marks(det, nodules, ignored)
+    status = [(m["kind"], m["status"]) for m in marks]
+    assert status == [
+        ("nódulo", "encontrado"),
+        ("nódulo", "perdido"),
+        ("ignorado", "ignorado"),
+        ("detección", "acierto"),
+        ("detección", "ignorado"),
+        ("detección", "falso positivo"),
+    ]
+    assert all(m.get("shape") == "square" for m in marks if m["kind"] == "detección")
+    # un ignorado encima de un nódulo anotado no se dibuja dos veces
+    repeated = ([[31.0, 0.0, 0.0], [1.5, 0.0, 0.0]], [-1.0, 5.0])
+    kinds = [m["kind"] for m in panel.viewer_marks(det, nodules, repeated)]
+    assert kinds.count("ignorado") == 1
+
+
 def test_render_slice_window_and_offset():
     array = np.full((20, 64, 64), -1000, dtype=np.int16)
     array[15] = 0  # un corte con agua, a 10 mm del centro

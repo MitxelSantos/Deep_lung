@@ -10,6 +10,7 @@ import csv
 import json
 import time
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -270,6 +271,95 @@ def _to_gray(hu: np.ndarray, low: float = -1000.0, high: float = 400.0) -> np.nd
 
 WINDOWS = {"pulmón": (-1000.0, 400.0), "mediastino": (-160.0, 240.0)}
 
+# Colores del visor. Cada marca lleva además forma y texto, para no depender solo del color
+COLORS = {
+    "encontrado": "#22c55e",  # nódulo anotado con alguna detección encima
+    "perdido": "#ef4444",  # nódulo anotado que el detector no marcó
+    "acierto": "#f97316",  # detección que cae sobre un nódulo
+    "falso positivo": "#e879f9",  # detección lejos de todo nódulo
+    "ignorado": "#94a3b8",  # hallazgo que LUNA16 no cuenta
+}
+
+
+def viewer_marks(det: pd.DataFrame, nodules, ignored) -> list[dict]:
+    """Marcas del visor para un estudio, ya clasificadas con la regla de LUNA16.
+
+    ``det`` son las detecciones que se muestran (ya filtradas por puntaje); ``nodules`` e
+    ``ignored`` son pares (centros, diámetros). Un nódulo es «encontrado» si alguna detección
+    cae a menos de su radio; una detección es «acierto» si cae sobre un nódulo, «ignorado» si
+    cae sobre un hallazgo ignorado y «falso positivo» en otro caso.
+    """
+    xyz = det[["coordX", "coordY", "coordZ"]].to_numpy(dtype=float).reshape(-1, 3)
+
+    def inside(centers, diameters) -> np.ndarray:
+        c = np.asarray(centers, dtype=float).reshape(-1, 3)
+        d = np.asarray(diameters, dtype=float).reshape(-1)
+        r2 = (np.where(d < 0, 10.0, d) / 2) ** 2
+        return ((xyz[:, None] - c[None]) ** 2).sum(axis=-1) < r2[None]
+
+    on_nodule = inside(*nodules)
+    on_ignored = inside(*ignored).any(axis=1)
+    marks = []
+    for i, (center, d) in enumerate(zip(*nodules, strict=True)):
+        status = "encontrado" if on_nodule[:, i].any() else "perdido"
+        marks.append(
+            {
+                "xyz": list(center),
+                "diameter": d,
+                "color": COLORS[status],
+                "text": f"nódulo {d:.0f} mm, {status}",
+                "kind": "nódulo",
+                "status": status,
+            }
+        )
+    nodule_c = np.asarray(nodules[0], dtype=float).reshape(-1, 3)
+    nodule_r2 = (np.asarray(nodules[1], dtype=float).reshape(-1) / 2) ** 2
+    for center, d in zip(*ignored, strict=True):
+        if (((nodule_c - np.asarray(center)) ** 2).sum(axis=1) < nodule_r2).any():
+            continue  # el mismo nódulo, marcado también por radiólogos de minoría
+        marks.append(
+            {
+                "xyz": list(center),
+                "diameter": d if d > 0 else 10.0,
+                "color": COLORS["ignorado"],
+                "text": "ignorado",
+                "kind": "ignorado",
+                "status": "ignorado",
+            }
+        )
+    has_size = "sizeX" in det
+    for j, r in enumerate(det.itertuples()):
+        if on_nodule[j].any():
+            status = "acierto"
+        elif on_ignored[j]:
+            status = "ignorado"
+        else:
+            status = "falso positivo"
+        marks.append(
+            {
+                "xyz": [r.coordX, r.coordY, r.coordZ],
+                "diameter": float(max(r.sizeX, r.sizeY)) if has_size else 6.0,
+                "color": COLORS[status],
+                "text": f"{r.probability:.2f} {status}",
+                "kind": "detección",
+                "status": status,
+                "shape": "square",
+                "below": True,
+            }
+        )
+    return marks
+
+
+@lru_cache(maxsize=4)
+def _font(size: int):
+    """Una fuente con tildes. La que trae PIL no tiene «ó», así que se prueba la del sistema."""
+    for name in ("segoeui.ttf", "arial.ttf", "DejaVuSans.ttf", "LiberationSans-Regular.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size=size)
+
 
 def render_slice(
     volume: Volume,
@@ -302,7 +392,7 @@ def render_slice(
     if scale != 1:
         image = image.resize((image.width * scale, image.height * scale), Image.Resampling.LANCZOS)
     draw = ImageDraw.Draw(image)
-    font = ImageFont.load_default(size=16)
+    font = _font(16)
     for mark in marks:
         mx, my, mz = volume.world_to_voxel(mark["xyz"])
         radius_mm = max(mark["diameter"], 4.0) / 2
@@ -311,7 +401,11 @@ def render_slice(
             continue  # la marca no corta este plano
         r = (radius_mm + 2) / volume.spacing[0] * scale
         px, py = (mx - x0) * scale, (my - y0) * scale
-        draw.ellipse([px - r, py - r, px + r, py + r], outline=mark["color"], width=2)
+        box = [px - r, py - r, px + r, py + r]
+        if mark.get("shape") == "square":
+            draw.rectangle(box, outline=mark["color"], width=2)
+        else:
+            draw.ellipse(box, outline=mark["color"], width=2)
         if mark.get("text"):
             ty = py + r - 14 if mark.get("below") else py - r - 4
             draw.text((px + r + 4, ty), mark["text"], fill=mark["color"], font=font)

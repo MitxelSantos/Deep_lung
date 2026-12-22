@@ -6,8 +6,6 @@ import streamlit as st
 from deeplung import panel
 from deeplung.data.volume import read_mhd
 
-GREEN, ORANGE, GRAY = "#22c55e", "#f97316", "#94a3b8"
-
 
 @st.cache_data(show_spinner=False)
 def annotations():
@@ -35,11 +33,7 @@ with st.container(horizontal=True, vertical_alignment="bottom"):
 
 # Una corrida terminada ya no cambia: se deja de releer cada 10 segundos
 already_finished = head.finished
-st.caption(
-    ("Corrida terminada. " if already_finished else "Se actualiza sola cada 10 segundos. ")
-    + "En el visor, verde es un nódulo anotado, naranja una detección con su puntaje y gris un "
-    "hallazgo que el reto ignora."
-)
+st.caption("Corrida terminada." if already_finished else "Se actualiza sola cada 10 segundos.")
 
 
 @st.fragment(run_every=None if already_finished else "10s")
@@ -185,25 +179,47 @@ with st.container(horizontal=True, vertical_alignment="bottom"):
 
 det = run.detections[run.detections["seriesuid"] == uid]
 det = det[det["probability"] >= threshold].sort_values("probability", ascending=False)
-marks = [
-    {"xyz": xyz, "diameter": d, "color": GREEN, "text": f"nódulo {d:.0f} mm", "kind": "nódulo"}
-    for xyz, d in zip(*nodules.get(uid, ([], [])), strict=True)
-]
-marks += [
-    {"xyz": xyz, "diameter": d if d > 0 else 10, "color": GRAY, "text": "ignorado", "kind": "x"}
-    for xyz, d in zip(*ignored.get(uid, ([], [])), strict=True)
-]
-marks += [
-    {
-        "xyz": [r.coordX, r.coordY, r.coordZ],
-        "diameter": float(max(r.sizeX, r.sizeY)) if "sizeX" in det else 6.0,
-        "color": ORANGE,
-        "text": f"{r.probability:.2f}",
-        "kind": "detección",
-        "below": True,
-    }
-    for r in det.itertuples()
-]
+marks = panel.viewer_marks(det, nodules.get(uid, ([], [])), ignored.get(uid, ([], [])))
+
+st.markdown(
+    ":green[**◯ nódulo encontrado**] · :red[**◯ nódulo perdido**] · "
+    ":orange[**▢ detección acertada**] · :violet[**▢ falso positivo**] · "
+    ":gray[**◯ hallazgo ignorado**]"
+)
+count = pd.Series([m["kind"] + ":" + m["status"] for m in marks]).value_counts()
+
+
+def n(key: str) -> int:
+    return int(count.get(key, 0))
+
+
+st.caption(
+    f"Con puntaje desde {threshold:.2f}: {n('nódulo:encontrado')} de "
+    f"{n('nódulo:encontrado') + n('nódulo:perdido')} nódulos encontrados, "
+    f"{n('detección:acierto')} detecciones acertadas y {n('detección:falso positivo')} falsos "
+    "positivos. Al bajar el umbral aparecen más detecciones: se encuentran más nódulos, pero "
+    "también suben los falsos positivos."
+)
+with st.expander("¿Qué significa cada marca?", icon=":material/help:"):
+    st.markdown(
+        "- **Círculos: lo que anotaron los radiólogos.** En LUNA16, cuatro radiólogos revisaron "
+        "cada estudio. Un nódulo de 3 mm o más que marcaron al menos tres de ellos es la "
+        "*verdad de referencia*. El círculo tiene el diámetro anotado.\n"
+        "  - :green[Verde]: alguna detección mostrada cae dentro de su radio, así que el "
+        "detector lo **encontró**.\n"
+        "  - :red[Rojo]: ninguna detección mostrada cae dentro; el detector lo **perdió** con "
+        "este umbral.\n"
+        "- **Cuadrados: lo que propone el detector**, con su puntaje de 0 a 1 (qué tan seguro "
+        "está de que ahí hay un nódulo). Solo se muestran los que superan el umbral.\n"
+        "  - :orange[Naranja]: cae dentro de un nódulo anotado, es un **acierto**.\n"
+        "  - :violet[Violeta]: no cae en ningún nódulo, es un **falso positivo**.\n"
+        "- **Gris: hallazgos ignorados.** Son marcas que el reto no cuenta ni a favor ni en "
+        "contra: nódulos de menos de 3 mm, nódulos que marcaron solo uno o dos radiólogos, o "
+        "lesiones que no son nódulos. Una detección que cae ahí no es acierto ni falso "
+        "positivo.\n\n"
+        "Una marca solo se dibuja en los cortes que atraviesa. Con el control de cortes puedes "
+        "ver dónde empieza y termina."
+    )
 
 
 def label(mark: dict) -> str:
@@ -263,7 +279,9 @@ zoom.image(
 )
 with st.expander("Detecciones de este estudio"):
     st.dataframe(
-        pd.DataFrame(det).drop(columns="seriesuid"),
+        det.drop(columns="seriesuid").assign(
+            resultado=[m["status"] for m in marks if m["kind"] == "detección"]
+        ),
         hide_index=True,
-        alt="Detecciones del estudio sobre el umbral, de mayor a menor puntaje",
+        alt="Detecciones del estudio sobre el umbral, de mayor a menor puntaje, con su resultado",
     )
