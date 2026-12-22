@@ -54,14 +54,16 @@ class TrainingRun:
         return running[0] if running else None
 
 
-def list_runs(root: Path = RUNS) -> list[str]:
+def list_runs(root: Path | None = None) -> list[str]:
+    root = RUNS if root is None else root  # se lee al llamar, para las pruebas
     if not root.exists():
         return []
     runs = [p for p in root.iterdir() if (p / "config.json").exists()]
     return [p.name for p in sorted(runs, key=lambda p: p.stat().st_mtime, reverse=True)]
 
 
-def load_run(name: str, root: Path = RUNS) -> TrainingRun:
+def load_run(name: str, root: Path | None = None) -> TrainingRun:
+    root = RUNS if root is None else root  # se lee al llamar, para las pruebas
     folder = root / name
     histories, finished = {}, []
     for fold_dir in sorted(folder.glob("fold*")):
@@ -83,7 +85,8 @@ def load_run(name: str, root: Path = RUNS) -> TrainingRun:
     )
 
 
-def runs_table(root: Path = RUNS) -> pd.DataFrame:
+def runs_table(root: Path | None = None) -> pd.DataFrame:
+    root = RUNS if root is None else root  # se lee al llamar, para las pruebas
     rows = []
     for name in list_runs(root):
         run = load_run(name, root)
@@ -142,13 +145,15 @@ class DetectorRun:
         return per_scan * remaining
 
 
-def list_detector_runs(root: Path = DETECTOR) -> list[str]:
+def list_detector_runs(root: Path | None = None) -> list[str]:
+    root = DETECTOR if root is None else root  # se lee al llamar, para las pruebas
     if not root.exists():
         return []
     return sorted(p.name for p in root.iterdir() if (p / "done.txt").exists())
 
 
-def load_detector_run(name: str, root: Path = DETECTOR) -> DetectorRun:
+def load_detector_run(name: str, root: Path | None = None) -> DetectorRun:
+    root = DETECTOR if root is None else root  # se lee al llamar, para las pruebas
     folder = root / name
     done_file = folder / "done.txt"
     done = done_file.read_text().split() if done_file.exists() else []
@@ -187,8 +192,9 @@ def _by_series(path: Path) -> dict[str, tuple[list, list]]:
     return out
 
 
-def load_annotations(folder: Path = ANNOTATIONS):
+def load_annotations(folder: Path | None = None):
     """Nódulos e hallazgos ignorados de LUNA16, por serie."""
+    folder = ANNOTATIONS if folder is None else folder
     return _by_series(folder / "annotations.csv"), _by_series(folder / "annotations_excluded.csv")
 
 

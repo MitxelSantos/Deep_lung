@@ -1,0 +1,175 @@
+"""Pruebas del panel de Streamlit con AppTest: sin navegador, sin servidor y sin datos reales.
+
+Cada prueba arma en una carpeta temporal unas corridas falsas, las anotaciones y un estudio
+sintético pequeño (.mhd y .raw), y apunta el panel a ellos.
+"""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip("streamlit")
+import streamlit as st  # noqa: E402
+from streamlit.testing.v1 import AppTest  # noqa: E402
+
+from deeplung import panel  # noqa: E402
+
+APP = str(Path(__file__).resolve().parents[1] / "app/streamlit_app.py")
+UID = "1.2.3.4"
+
+
+def write_study(root: Path) -> None:
+    """Estudio de 40x64x64 vóxeles de 1 mm con un nódulo de 6 mm en (32, 32, 20)."""
+    data = root / "LUNA/Data"
+    data.mkdir(parents=True)
+    z, y, x = np.mgrid[:40, :64, :64]
+    array = np.full((40, 64, 64), -900, dtype=np.int16)
+    array[(x - 32) ** 2 + (y - 32) ** 2 + (z - 20) ** 2 <= 9] = 50
+    array.tofile(data / f"{UID}.raw")
+    (data / f"{UID}.mhd").write_text(
+        "NDims = 3\nDimSize = 64 64 40\nElementType = MET_SHORT\nElementSpacing = 1 1 1\n"
+        "Offset = 0 0 0\nTransformMatrix = 1 0 0 0 1 0 0 0 1\n"
+        f"ElementDataFile = {UID}.raw\n"
+    )
+
+
+def write_detector_run(outputs: Path, root: Path, finished: bool) -> None:
+    run = outputs / "detector/prueba"
+    run.mkdir(parents=True)
+    total = 1 if finished else 2
+    config = {"fold": 0, "roi": [192, 192, 80], "series": total, "root": str(root)}
+    (run / "config.json").write_text(json.dumps(config))
+    (run / "done.txt").write_text(UID + "\n")
+    (run / "times.csv").write_text(f"{UID},100\n")
+    (run / "detections.csv").write_text(
+        "seriesuid,coordX,coordY,coordZ,sizeX,sizeY,sizeZ,probability\n"
+        f"{UID},32.5,32,20,6,6,6,0.95\n{UID},10,50,20,5,5,5,0.7\n"
+    )
+    if finished:
+        all_scans = {"cpm": 0.8, "cpm_ci95": [0.7, 0.9], "froc": {}}
+        (run / "metrics.json").write_text(json.dumps({"all_scans": all_scans}))
+
+
+def write_annotations(folder: Path) -> None:
+    folder.mkdir(parents=True)
+    header = "seriesuid,coordX,coordY,coordZ,diameter_mm\n"
+    (folder / "annotations.csv").write_text(header + f"{UID},32,32,20,6\n")
+    (folder / "annotations_excluded.csv").write_text(header)
+
+
+def write_training_run(outputs: Path) -> None:
+    run = outputs / "runs/clasificador"
+    (run / "fold0").mkdir(parents=True)
+    config = {"model": "resnet29", "split": "patient", "size": 24, "n_folds": 1, "max_epochs": 2}
+    (run / "config.json").write_text(json.dumps(config))
+    (run / "fold0/history.csv").write_text(
+        "epoch,train_loss,val_loss,val_auc,lr,seconds\n1,0.7,0.6,0.80,0.001,1\n"
+        "2,0.5,0.4,0.90,0.001,1\n"
+    )
+    metrics = {
+        "all": {
+            "auc": 0.91,
+            "auc_ci95": [0.88, 0.94],
+            "accuracy": 0.85,
+            "sensitivity": 0.8,
+            "specificity": 0.9,
+        },
+        "by_dataset": {"luna16": {"auc": 0.95}, "lndb": {"auc": 0.8}},
+    }
+    (run / "metrics.json").write_text(json.dumps(metrics))
+
+
+@pytest.fixture
+def outputs(tmp_path, monkeypatch):
+    """Apunta el panel a una carpeta temporal vacía y limpia sus cachés."""
+    monkeypatch.setattr(panel, "RUNS", tmp_path / "outputs/runs")
+    monkeypatch.setattr(panel, "DETECTOR", tmp_path / "outputs/detector")
+    monkeypatch.setattr(panel, "ANNOTATIONS", tmp_path / "annotations")
+    monkeypatch.delenv("DEEPLUNG_DATOS", raising=False)
+    st.cache_data.clear()
+    st.cache_resource.clear()
+    write_annotations(tmp_path / "annotations")
+    yield tmp_path / "outputs"
+    st.cache_resource.clear()  # suelta el estudio mapeado en memoria antes de borrar la carpeta
+
+
+def run_app(page: str | None = None) -> AppTest:
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    if page:
+        at.switch_page(page).run()
+    assert not at.exception, at.exception
+    return at
+
+
+def metrics(at: AppTest) -> dict[str, str]:
+    return {m.label: m.value for m in at.metric}
+
+
+def test_detector_page_without_runs(outputs):
+    at = run_app()
+    assert at.info[0].value.startswith("Corre scripts")
+    assert not at.metric
+
+
+def test_detector_run_in_progress(outputs, tmp_path):
+    write_study(tmp_path / "datos")
+    write_detector_run(outputs, tmp_path / "datos", finished=False)
+    at = run_app()
+
+    shown = metrics(at)
+    assert shown["Estudios"] == "1 de 2"
+    assert shown["Nódulos encontrados"] == "1 de 1"
+    assert shown["CPM parcial"] == "1.000"  # el único nódulo se encuentra con 0,95
+    assert len(at.echarts_chart) == 2  # FROC y sensibilidad por tamaño
+    assert len(at.image) == 2  # corte completo y acercamiento
+    assert any("nódulo encontrado" in m.value for m in at.markdown)  # leyenda
+    detections = at.dataframe[-1].value
+    assert sorted(detections["resultado"]) == ["acierto", "falso positivo"]
+
+    # Cambiar de ventana y moverse entre cortes no rompe el visor
+    at.segmented_control(key="viewer_window").set_value("mediastino").run()
+    slider = next(s for s in at.slider if s.key.startswith("viewer_dz_"))
+    slider.set_value(3).run()
+    assert not at.exception
+    assert "+3.0 mm del centro" in at.image[0].captions[0]
+
+
+def test_threshold_hides_detections(outputs, tmp_path):
+    write_study(tmp_path / "datos")
+    write_detector_run(outputs, tmp_path / "datos", finished=False)
+    at = run_app()
+    at.slider(key="viewer_threshold").set_value(0.99).run()
+    assert not at.exception
+    summary = next(c.value for c in at.caption if c.value.startswith("Con puntaje desde"))
+    assert "0 de 1 nódulos encontrados" in summary
+
+
+def test_finished_run_shows_final_cpm(outputs, tmp_path):
+    write_study(tmp_path / "datos")
+    write_detector_run(outputs, tmp_path / "datos", finished=True)
+    at = run_app()
+    cpm = next(m for m in at.metric if m.label == "CPM")
+    assert cpm.value == "0.800"
+    assert "0.700 a 0.900" in cpm.help
+    assert any(c.value == "Corrida terminada." for c in at.caption)
+
+
+def test_missing_study_shows_error(outputs, tmp_path):
+    write_detector_run(outputs, tmp_path / "sin_datos", finished=False)
+    at = run_app()
+    assert at.error and at.error[0].value.startswith("No encuentro")
+
+
+def test_training_page(outputs):
+    write_training_run(outputs)
+    at = run_app("app_pages/entrenamiento.py")
+    shown = metrics(at)
+    assert shown["Fold"] == "terminado"
+    assert shown["AUC"] == "0.910"
+    assert shown["Exactitud"] == "85.0%"
+    assert len(at.echarts_chart) == 2
+    table = at.dataframe[-1].value
+    assert table.loc[0, "corrida"] == "clasificador"
+    assert table.loc[0, "AUC LNDb"] == pytest.approx(0.8)
