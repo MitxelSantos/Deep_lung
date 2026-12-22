@@ -7,6 +7,8 @@ name = "deeplung"
 version = "0.1.0"
 description = "Detección de nódulos pulmonares en tomografía computarizada"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = ["numpy>=2.0"]
 

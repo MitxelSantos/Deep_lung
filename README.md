@@ -46,9 +46,9 @@ modelo no vio al entrenar), con la regla oficial del reto.
 
 | Falsos positivos por estudio | 1/8 | 1/4 | 1/2 | 1 | 2 | 4 | 8 |
 |---|---|---|---|---|---|---|---|
-| Sensibilidad | 0,623 | 0,679 | 0,750 | 0,759 | 0,804 | 0,804 | 0,821 |
+| Sensibilidad | 0,616 | 0,679 | 0,750 | 0,759 | 0,804 | 0,804 | 0,821 |
 
-- **CPM de 0,748**, con IC 95 % de 0,668 a 0,839 (bootstrap por paciente).
+- **CPM de 0,747**, con IC 95 % de 0,667 a 0,838 (bootstrap por paciente).
 - Pierde sobre todo los nódulos pequeños: encuentra 27 de 40 de 3 a 6 mm, frente a 38 de 43 de
   6 a 10 mm.
 - Queda por debajo de los 0,84 a 0,88 que reportan los métodos actuales, pero la comparación
@@ -66,6 +66,10 @@ Mientras algo entrena o detecta, un panel de Streamlit lee `outputs/` y se actua
   tamaño de nódulo y un visor de cortes con los nódulos anotados y las detecciones, con ventana
   de pulmón o mediastino y desplazamiento entre cortes.
 - **Entrenamiento**: curvas de pérdida y AUC por época y fold, y la comparación entre corridas.
+
+![Panel del detector: métricas, FROC, sensibilidad por tamaño y tabla por estudio](docs/img/panel_detector.png)
+
+![Panel de entrenamiento: curvas de pérdida y AUC por fold y resultado de prueba](docs/img/panel_entrenamiento.png)
 
 ```powershell
 # PowerShell, en la carpeta del repositorio y con el entorno activado
@@ -150,7 +154,10 @@ entrenarlo requiere una GPU de 16 GB o más.
 - En LUNA16 se usan los diez subconjuntos oficiales del reto (`folds luna16 --official`). Sin
   ese archivo, `folds` genera otros y avisa que no son comparables con otros trabajos.
 - El FROC sigue el script oficial de LUNA16, incluido el límite de 100 detecciones por estudio.
-  En dos detecciones sintéticas dio las mismas siete sensibilidades que el script oficial.
+  Sobre las 89 detecciones reales del subconjunto 0 da las mismas siete sensibilidades que
+  el script oficial, con diferencias menores que 10⁻⁹ (`scripts\comparar_script_oficial.py`).
+  Esa comparación encontró y corrigió un error en la interpolación entre escalones de la
+  curva, que subía el CPM en 0,001.
 - LUNA16 identifica series y no pacientes, así que cada serie se trata como un paciente.
 - Los cubos se guardan en HU. La ventana de intensidad se aplica al entrenar.
 - Semillas y versiones fijas (torch 2.15.0, MONAI 1.6.2) para que los resultados se repitan.
@@ -172,3 +179,9 @@ equipo marcado como del hospital. Ver [reglas para datos clínicos](docs/datos_c
 
 - SPIE 11842 (2021), [10.1117/12.2594548](https://doi.org/10.1117/12.2594548)
 - SPIE 11842 (2021), [10.1117/12.2594562](https://doi.org/10.1117/12.2594562)
+
+## Licencia
+
+El código está bajo la [licencia MIT](LICENSE). Los datos y los pesos externos conservan sus
+propias licencias: LUNA16 y LNDb son CC BY 4.0, y el detector preentrenado tiene la licencia de
+su bundle de MONAI. El script oficial de evaluación de LUNA16 no se incluye en el repositorio.
