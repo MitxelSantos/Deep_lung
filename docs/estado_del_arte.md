@@ -96,9 +96,58 @@ diferencias menores que 10⁻⁹. La primera comparación no coincidía en 1/8: 
 0,616 a 0,670 en vertical, y el código unía solo los puntos altos de cada escalón, lo que
 adelantaba esa subida. Se corrigió y el CPM pasó de 0,748 a 0,747.
 
-Este CPM queda por debajo de los 0,84 a 0,88 que reportan los métodos actuales. No es una
-comparación justa todavía: la ficha de MONAI no publica CPM, y aquí se usó una ventana de
-192x192x80 en lugar de la de 512x512x192 del bundle, porque la GPU no da para más. La sensibilidad
-se estanca en 0,82 desde 2 falsos positivos, así que el límite son los nódulos que nunca
-detecta, no el umbral. El siguiente paso es repetir con la ventana del bundle en una GPU
-alquilada para saber cuánto se debe a la ventana.
+### Los nódulos perdidos no eran invisibles: sesgo de posición del modelo publicado
+
+`scripts/analizar_perdidos.py` busca, para cada nódulo perdido, la detección más cercana. Los
+20 perdidos tienen una detección a entre 1,02 y 1,73 radios del centro anotado, 13 de ellas con
+puntaje de 0,9 o más. El detector los veía, pero los marcaba corridos y quedaban fuera del
+radio por poco.
+
+En los 112 nódulos la detección más cercana está corrida siempre hacia el mismo lado: a la
+derecha y adelante en el 99 % de los casos y arriba en el 96 %, en promedio 1,9, 1,8 y 1,5 mm
+(RAS). El desplazamiento crece con el tamaño de la caja (correlación de 0,76): cerca del 20 %
+del tamaño en x e y y del 10 % en z. En un nódulo de 5 mm, con radio de 2,5 mm, eso basta para
+fallar.
+
+Se descartaron tres causas:
+
+- **El remuestreo propio.** Un punto de posición conocida pasado por `Orientationd` y
+  `Spacingd` del bundle y por `resample_ras` queda a menos de 0,3 mm del real en los dos casos.
+- **Las ventanas de 192x192x80.** Con 256x256x128, en los 16 estudios de los perdidos, el
+  desplazamiento medio no cambia (1,84, 1,73 y 1,60 mm frente a 1,89, 1,81 y 1,56). La
+  ventana más grande recupera 4 de 40 nódulos por otras razones.
+- **Algo propio del subconjunto de prueba.** En 30 estudios de los subconjuntos 1 a 9, con los
+  que se entrenó el modelo, el sesgo es el mismo: 1,7, 2,0 y 1,4 mm.
+
+Así que está en los pesos publicados. Es coherente con que MONAI reporte mAP con IoU de 0,10,
+que tolera unos 2 mm; la regla de LUNA16 (distancia menor que el radio) no los tolera en
+nódulos pequeños. No se sabe si viene de cómo se prepararon las cajas de entrenamiento o de
+otra convención; lo que se midió es su efecto.
+
+### Corrección calibrada en estudios de entrenamiento
+
+`scripts/calibrar_desplazamiento.py` ajusta, por eje, desplazamiento = pendiente x tamaño de
+caja + constante en los 30 estudios de calibración (elegidos al azar con semilla 0 entre los
+subconjuntos 1 a 9, 50 nódulos) y lo resta a las detecciones del subconjunto 0. No usa ninguna
+etiqueta de prueba, y el script se niega a correr si las dos corridas comparten estudios.
+
+| Falsos positivos por estudio | 1/8 | 1/4 | 1/2 | 1 | 2 | 4 | 8 |
+|---|---|---|---|---|---|---|---|
+| Sin corregir | 0,616 | 0,679 | 0,750 | 0,759 | 0,804 | 0,804 | 0,821 |
+| Corregido | 0,795 | 0,866 | 0,884 | 0,911 | 0,964 | 0,991 | 0,991 |
+
+- **CPM corregido: 0,915**, con IC 95 % de 0,860 a 0,964, frente a 0,747 sin corregir. Encuentra
+  los 112 nódulos con algún puntaje (antes 92).
+- El script oficial de LUNA16 da lo mismo: 112 aciertos, 0 perdidos y diferencias menores que
+  10⁻⁹ en las siete sensibilidades.
+- Es estable. Ajustada con solo 15 de los 30 estudios (20 mitades al azar), el CPM queda entre
+  0,907 y 0,915. Un desplazamiento fijo, sin pendiente, ya da 0,907. Ajustada con el propio
+  subconjunto 0, lo que no es válido y solo sirve de techo, también da 0,915: la calibración
+  con estudios de entrenamiento no deja margen escondido.
+
+**Límites.** Es un solo subconjunto (89 estudios), con la ventana de 192x192x80. Las cifras de
+0,84 a 0,88 de la tabla de arriba usan otras particiones y otras reglas de acierto, así que no
+se puede decir que este detector las supere. Lo que sí se puede decir es que, con la regla
+oficial, casi todo lo que el modelo publicado parecía perder era un error de posición
+corregible. La calibración debe repetirse para cada configuración (ventana, pesos), porque
+mide el sesgo de esa combinación.

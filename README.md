@@ -46,14 +46,21 @@ modelo no vio al entrenar), con la regla oficial del reto.
 
 | Falsos positivos por estudio | 1/8 | 1/4 | 1/2 | 1 | 2 | 4 | 8 |
 |---|---|---|---|---|---|---|---|
-| Sensibilidad | 0,616 | 0,679 | 0,750 | 0,759 | 0,804 | 0,804 | 0,821 |
+| Sin corregir | 0,616 | 0,679 | 0,750 | 0,759 | 0,804 | 0,804 | 0,821 |
+| Con corrección de posición | 0,795 | 0,866 | 0,884 | 0,911 | 0,964 | 0,991 | 0,991 |
 
-- **CPM de 0,747**, con IC 95 % de 0,667 a 0,838 (bootstrap por paciente).
-- Pierde sobre todo los nódulos pequeños: encuentra 27 de 40 de 3 a 6 mm, frente a 38 de 43 de
-  6 a 10 mm.
-- Queda por debajo de los 0,84 a 0,88 que reportan los métodos actuales, pero la comparación
-  aún no es justa: la GPU de 4 GB obligó a usar una ventana de 192x192x80 en lugar de la de
-  512x512x192 del bundle. Repetirlo con la ventana completa es el siguiente paso.
+- **Sin corregir, CPM de 0,747** (IC 95 % de 0,667 a 0,838, bootstrap por paciente). Parecía
+  perder 20 nódulos, sobre todo de 3 a 6 mm.
+- **Los 20 tenían una detección encima, pero corrida.** El modelo publicado desplaza sus cajas
+  unos 1,5 a 1,9 mm hacia la derecha, adelante y arriba, más cuanto más grande es la caja, y en
+  nódulos pequeños eso las deja fuera del radio. El sesgo está en los pesos: no cambia con una
+  ventana más grande, no viene del remuestreo y aparece igual en estudios de entrenamiento.
+- **Con la corrección medida en 30 estudios de entrenamiento** (subconjuntos 1 a 9, sin
+  etiquetas de prueba), el CPM sube a **0,915** (IC 95 % de 0,860 a 0,964) y encuentra los 112
+  nódulos. El script oficial de LUNA16 da lo mismo, y el resultado es estable con la mitad de
+  los estudios de calibración (0,907 a 0,915).
+- Es un solo subconjunto y con ventana de 192x192x80. Las cifras publicadas de 0,84 a 0,88 usan
+  otras particiones y reglas, así que no son directamente comparables.
 
 Las cifras de referencia y el plan de modelos están en
 [estado del arte](docs/estado_del_arte.md).
@@ -217,7 +224,9 @@ equipo marcado como del hospital. Ver [reglas para datos clínicos](docs/datos_c
 
 ## Pendiente
 
-- Repetir el detector con la ventana del bundle (512x512x192) en una GPU de 16 GB o más.
+- Repetir el detector con la ventana del bundle (512x512x192) en una GPU de 16 GB o más, y
+  recalibrar el sesgo de posición para esa configuración.
+- Evaluar el detector en LNDb (otro hospital), con y sin la corrección.
 - Reducción de falsos positivos y segmentación con nnU-Net en LNDb.
 
 ## Publicaciones de origen
