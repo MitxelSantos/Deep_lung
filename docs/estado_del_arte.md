@@ -74,9 +74,9 @@ de LUNA16 (acierto si la distancia es menor que el radio, hallazgos excluidos ig
 
 | Falsos positivos por estudio | 0,125 | 0,25 | 0,5 | 1 | 2 | 4 | 8 |
 |---|---|---|---|---|---|---|---|
-| Sensibilidad (89 estudios) | 0,623 | 0,679 | 0,750 | 0,759 | 0,804 | 0,804 | 0,821 |
+| Sensibilidad (89 estudios) | 0,616 | 0,679 | 0,750 | 0,759 | 0,804 | 0,804 | 0,821 |
 
-- **CPM: 0,748**, con intervalo del 95 % de 0,668 a 0,839 (bootstrap por paciente). Con solo
+- **CPM: 0,747**, con intervalo del 95 % de 0,667 a 0,838 (bootstrap por paciente). Con solo
   los 67 estudios que tienen nódulos da 0,746.
 - Encontró 92 de los 112 nódulos con algún puntaje. Los que pierde son sobre todo pequeños:
 
@@ -86,6 +86,15 @@ de LUNA16 (acierto si la distancia es menor que el radio, hallazgos excluidos ig
 | 6 a 10 mm | 43 | 38 | 37 |
 | 10 a 20 mm | 27 | 25 | 24 |
 | 20 a 40 mm | 2 | 2 | 2 |
+
+**Verificación con el script oficial.** `scripts/comparar_script_oficial.py` pasa el script de
+evaluación de LUNA16 (Python 2) a Python 3 con cambios mínimos (print, iteritems, lectura de CSV
+y dos argumentos de matplotlib) y lo corre sobre las mismas detecciones. Coinciden los 92
+aciertos, los 20 nódulos perdidos, los 909 falsos positivos y las siete sensibilidades, con
+diferencias menores que 10⁻⁹. La primera comparación no coincidía en 1/8: el FROC propio daba
+0,623 y el oficial 0,616. La causa era nuestra. Con 12 falsos positivos la sensibilidad sube de
+0,616 a 0,670 en vertical, y el código unía solo los puntos altos de cada escalón, lo que
+adelantaba esa subida. Se corrigió y el CPM pasó de 0,748 a 0,747.
 
 Este CPM queda por debajo de los 0,84 a 0,88 que reportan los métodos actuales. No es una
 comparación justa todavía: la ficha de MONAI no publica CPM, y aquí se usó una ventana de

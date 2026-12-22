@@ -65,6 +65,13 @@ class FrocTest(unittest.TestCase):
         scans = [result(3, [0.9, 0.7], [0.8]), result(1, [], [0.6])]
         np.testing.assert_allclose(froc(scans, [0, 0.5, 1, 8]), [0.25, 0.5, 0.5, 0.5])
 
+    def test_vertical_step_is_not_interpolated_early(self):
+        # 4 estudios y 2 nódulos. Umbrales: 0.95 (TP), 0.9 (FP), 0.8 (TP).
+        # La sensibilidad pasa de 0.5 a 1 con 0.25 FP por estudio, en vertical; en 0.125 sigue
+        # en 0.5. Así lo da el script oficial de LUNA16 (antes aquí salía 0.75).
+        scans = [result(2, [0.95, 0.8], [0.9])] + [result(0, [], []) for _ in range(3)]
+        np.testing.assert_allclose(froc(scans, [0.125, 0.25, 8]), [0.5, 1.0, 1.0])
+
     def test_perfect_and_blind(self):
         self.assertEqual(cpm([result(2, [0.9, 0.8], [])]), 1.0)
         self.assertEqual(cpm([result(2, [], [0.5])]), 0.0)

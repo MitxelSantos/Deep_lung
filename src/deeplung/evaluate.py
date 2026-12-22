@@ -82,9 +82,22 @@ def froc(scans: Sequence[ScanResult], fp_rates: Sequence[float] = CPM_FP_RATES) 
     fps = (len(fp) - np.searchsorted(fp, thresholds, side="left")) / len(scans)
     fps = np.concatenate([[0.0], fps])
     sens = np.concatenate([[0.0], sens])
-    # A igual número de falsos positivos se toma la mayor sensibilidad.
+    # La curva es una escalera: con el mismo número de falsos positivos, la sensibilidad sube
+    # en vertical. Como el script oficial (np.interp sobre todos los puntos de roc_curve), en
+    # una tasa exacta se toma lo alto del escalón y entre dos tasas se une lo alto del escalón
+    # anterior con lo bajo del siguiente. Unir solo los puntos altos adelantaba cada subida.
     last = np.append(np.diff(fps) > 0, True)
-    return np.interp(fp_rates, fps[last], sens[last])
+    first = np.insert(np.diff(fps) > 0, 0, True)
+    x, top, bottom = fps[last], sens[last], sens[first]
+    out = []
+    for rate in np.asarray(fp_rates, dtype=float):
+        k = int(np.searchsorted(x, rate, side="right")) - 1
+        if x[k] == rate or k == len(x) - 1:
+            out.append(top[k])
+        else:
+            t = (rate - x[k]) / (x[k + 1] - x[k])
+            out.append(top[k] + t * (bottom[k + 1] - top[k]))
+    return np.array(out)
 
 
 def cpm(scans: Sequence[ScanResult]) -> float:
