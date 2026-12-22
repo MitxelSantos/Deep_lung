@@ -49,26 +49,35 @@ def ras_grid(volume: Volume, spacing=MONAI_SPACING) -> Grid:
 
 
 def resample_ras(
-    volume: Volume, spacing=MONAI_SPACING, device="cpu", chunk: int = 32
+    volume: Volume, spacing=MONAI_SPACING, device="cpu", chunk: int = 8
 ) -> tuple[torch.Tensor, Grid]:
     """Remuestrea en HU sobre la rejilla RAS (interpolación trilineal, aire fuera).
 
     Devuelve un tensor float32 (x, y, z) en CPU. Se procesa por bloques de ``chunk``
-    cortes en z para no reservar la rejilla completa de coordenadas.
+    cortes en z, en float32, para no reservar la rejilla completa de coordenadas (con
+    16 GB de RAM compartidos, la versión en float64 llegó a quedarse sin memoria).
     """
     grid = ras_grid(volume, spacing)
-    source = torch.as_tensor(np.asarray(volume.array, dtype=np.float32), device=device)
-    source = (source - AIR)[None, None]  # el relleno con ceros queda en aire
-    size = np.array(volume.array.shape[::-1], dtype=float)  # (x, y, z)
+    source = torch.from_numpy(np.asarray(volume.array, dtype=np.float32)).to(device)
+    source -= AIR  # el relleno con ceros queda en aire
+    source = source[None, None]
+    size = np.array(volume.array.shape[::-1], dtype=np.float32)  # (x, y, z)
+    # Del índice de la rejilla al índice normalizado de la fuente, como una sola afín:
+    # voxel = (start + ijk * step - origin) @ inv(D).T / spacing
+    to_voxel = (np.diag(grid.step) @ np.linalg.inv(volume.direction).T) / volume.spacing
+    offset = (grid.start - volume.origin) @ np.linalg.inv(volume.direction).T / volume.spacing
+    scale = 2 / np.maximum(size - 1, 1)
+    matrix = torch.as_tensor(to_voxel * scale, dtype=torch.float32)
+    shift = torch.as_tensor(offset * scale - 1, dtype=torch.float32)
     nx, ny, nz = grid.shape
-    i, j = np.meshgrid(np.arange(nx), np.arange(ny), indexing="ij")
+    i, j = torch.meshgrid(
+        torch.arange(nx, dtype=torch.float32), torch.arange(ny, dtype=torch.float32), indexing="ij"
+    )
     out = torch.empty(grid.shape, dtype=torch.float32)
     for k0 in range(0, nz, chunk):
-        k = np.arange(k0, min(k0 + chunk, nz))
-        ijk = np.stack(np.broadcast_arrays(i[..., None], j[..., None], k[None, None]), -1)
-        voxel = volume.world_to_voxel(grid.to_world(ijk))
-        norm = 2 * voxel / np.maximum(size - 1, 1) - 1  # grid_sample usa (x, y, z) en [-1, 1]
-        coords = torch.as_tensor(norm, dtype=torch.float32, device=device)
+        k = torch.arange(k0, min(k0 + chunk, nz), dtype=torch.float32)
+        ijk = torch.stack(torch.broadcast_tensors(i[..., None], j[..., None], k[None, None]), -1)
+        coords = (ijk @ matrix + shift).to(device)  # grid_sample usa (x, y, z) en [-1, 1]
         # grid_sample devuelve (D, H, W) en el orden de la rejilla, aquí (x, y, z)
         sampled = F.grid_sample(source, coords[None], align_corners=True, padding_mode="zeros")
         out[:, :, k0 : k0 + len(k)] = sampled[0, 0].cpu() + AIR

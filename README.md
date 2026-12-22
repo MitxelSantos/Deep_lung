@@ -69,6 +69,35 @@ deeplung folds luna16 --root "D:\ruta\a\los\datos" --out outputs\folds_luna16.cs
 deeplung cubes lndb --root "D:\ruta\a\los\datos" --out outputs\cubos --limit 12
 ```
 
+### Entrenar y detectar
+
+```powershell
+# PyTorch con CUDA 13.2 (la versión que exige MONAI) y el resto de dependencias
+pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cu132
+pip install -e ".[train,panel,dev]"
+
+# Entrenar un clasificador de cubos; la terminal muestra el avance por época y por lote
+python -m deeplung.train configs\resnet29_patient_aug.yaml
+
+# Correr el detector de MONAI en el subconjunto 0 de LUNA16 (se puede interrumpir y retomar)
+python scripts\evaluar_detector.py --root "D:\ruta\a\los\datos" --fold 0
+```
+
+### Panel en vivo
+
+Mientras algo entrena o detecta, el panel lee `outputs/` y se actualiza solo: curvas de pérdida
+y AUC por época, avance del detector con tiempo restante, FROC parcial y un visor de cortes con
+los nódulos anotados y las detecciones.
+
+```powershell
+# En otra terminal de PowerShell, en la carpeta del repositorio, con el entorno activado
+streamlit run app\streamlit_app.py
+# Se abre en http://127.0.0.1:8501; solo responde en este equipo
+```
+
+El panel muestra tomografías, así que `.streamlit/config.toml` lo deja escuchando solo en este
+equipo y sin enviar estadísticas de uso. Con datos de pacientes, corre en el equipo del hospital.
+
 ## Decisiones
 
 - La partición es siempre por paciente. En LNDb se usan los cuatro folds oficiales.

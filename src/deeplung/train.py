@@ -27,6 +27,7 @@ from deeplung.data.privacy import PUBLIC, require_allowed
 from deeplung.data.splits import assert_disjoint, patient_folds
 from deeplung.evaluate import auc_interval, roc_auc, sensitivity_specificity
 from deeplung.models import build_model
+from deeplung.progress import console, make_progress
 
 
 @dataclass(frozen=True)
@@ -99,7 +100,19 @@ def predict(model, cubes: CubeSet, rows, config: Config, device) -> np.ndarray:
     return torch.cat(logits).numpy()
 
 
-def train_fold(cubes: CubeSet, folds, fold: int, config: Config, device, out: Path) -> np.ndarray:
+def write_history(path: Path, history: list[dict]) -> None:
+    """Reescribe el historial completo; se llama en cada época para verlo en vivo."""
+    tmp = path.with_suffix(".tmp")
+    with open(tmp, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, history[0].keys())
+        writer.writeheader()
+        writer.writerows(history)
+    tmp.replace(path)
+
+
+def train_fold(
+    cubes: CubeSet, folds, fold: int, config: Config, device, out: Path, progress=None
+) -> np.ndarray:
     """Entrena un fold y devuelve los puntajes (probabilidades) de su prueba."""
     val_fold = (fold + 1) % config.n_folds
     test = np.flatnonzero(folds == fold)
@@ -123,7 +136,15 @@ def train_fold(cubes: CubeSet, folds, fold: int, config: Config, device, out: Pa
 
     out.mkdir(parents=True)
     best_loss, best_epoch, history = float("inf"), 0, []
+    n_batches = len(train) // config.batch_size
+    if progress is not None:
+        fold_task = progress.add_task(
+            f"fold {fold + 1}/{config.n_folds}", total=config.max_epochs, info=""
+        )
+        epoch_task = progress.add_task("  época", total=n_batches, info="")
     for epoch in range(1, config.max_epochs + 1):
+        if progress is not None:
+            progress.reset(epoch_task, total=n_batches, description=f"  época {epoch}")
         start = time.perf_counter()
         model.train()
         total = 0.0
@@ -141,6 +162,9 @@ def train_fold(cubes: CubeSet, folds, fold: int, config: Config, device, out: Pa
             loss.backward()
             optimizer.step()
             total += loss.item()
+            if progress is not None:
+                done = i // config.batch_size + 1
+                progress.update(epoch_task, advance=1, info=f"pérdida {total / done:.3f}")
         train_loss = total / (len(order) // config.batch_size)
 
         val_logits = predict(model, cubes, val, config, device)
@@ -161,20 +185,27 @@ def train_fold(cubes: CubeSet, folds, fold: int, config: Config, device, out: Pa
         if val_loss < best_loss:
             best_loss, best_epoch = val_loss, epoch
             torch.save(model.state_dict(), out / "best.pt")
-        elif epoch - best_epoch >= config.patience:
+        write_history(out / "history.csv", history)
+        if progress is not None:
+            progress.update(
+                fold_task,
+                advance=1,
+                info=f"val pérdida {val_loss:.3f}  val AUC {history[-1]['val_auc']:.3f}"
+                f"  mejor época {best_epoch}",
+            )
+        if epoch - best_epoch >= config.patience:
             break
 
-    with open(out / "history.csv", "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, history[0].keys())
-        writer.writeheader()
-        writer.writerows(history)
+    if progress is not None:
+        progress.update(fold_task, total=len(history))
+        progress.remove_task(epoch_task)
     model.load_state_dict(torch.load(out / "best.pt", weights_only=True))
     logits = predict(model, cubes, test, config, device)
     seconds = sum(h["seconds"] for h in history)
     auc = roc_auc(cubes.is_nodule[test], logits)
-    print(
-        f"fold {fold}: AUC {auc:.3f}, mejor época {best_epoch} de {len(history)}, {seconds:.0f} s",
-        flush=True,
+    console.print(
+        f"fold {fold}: AUC de prueba [bold]{auc:.3f}[/], mejor época {best_epoch} de "
+        f"{len(history)}, {seconds:.0f} s"
     )
     return 1 / (1 + np.exp(-logits.astype(float)))
 
@@ -211,7 +242,7 @@ def summarize(cubes: CubeSet, folds, scores: np.ndarray) -> dict:
     }
 
 
-def run(config: Config, out_root: Path) -> dict:
+def run(config: Config, out_root: Path, show_progress: bool = True) -> dict:
     out = out_root / config.name
     if out.exists():
         raise SystemExit(f"{out} ya existe; cambia name en la configuración")
@@ -228,8 +259,17 @@ def run(config: Config, out_root: Path) -> dict:
     )
 
     scores = np.full(len(cubes), np.nan)
-    for fold in range(config.n_folds):
-        scores[folds == fold] = train_fold(cubes, folds, fold, config, device, out / f"fold{fold}")
+    progress = make_progress() if show_progress else None
+    if progress is not None:
+        progress.start()
+    try:
+        for fold in range(config.n_folds):
+            scores[folds == fold] = train_fold(
+                cubes, folds, fold, config, device, out / f"fold{fold}", progress
+            )
+    finally:
+        if progress is not None:
+            progress.stop()
 
     with open(out / "predictions.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)

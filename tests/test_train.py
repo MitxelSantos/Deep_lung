@@ -88,8 +88,8 @@ class TrainTest(unittest.TestCase):
             self.assertEqual(bool(overlap), shared)
 
     def test_learns_and_repeats(self):
-        first = run(self.config(), self.root / "a")
-        second = run(self.config(), self.root / "b")
+        first = run(self.config(), self.root / "a", show_progress=True)
+        second = run(self.config(), self.root / "b", show_progress=False)
         self.assertGreater(first["all"]["auc"], 0.9)
         self.assertEqual(first["patients_shared_between_folds"], 0)
         self.assertEqual(first["fold_auc"], second["fold_auc"])

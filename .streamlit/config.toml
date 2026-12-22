@@ -1,0 +1,7 @@
+# El panel muestra tomografías: solo se abre en este equipo y no envía estadísticas
+[server]
+address = "127.0.0.1"
+headless = true
+
+[browser]
+gatherUsageStats = false

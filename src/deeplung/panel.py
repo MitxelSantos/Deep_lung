@@ -1,0 +1,270 @@
+"""Lectura de resultados para el panel en vivo (sin depender de Streamlit).
+
+Todo se lee de ``outputs/``: el entrenamiento y el detector escriben ahí mientras corren, y el
+panel solo mira. Nada de esto sale del equipo.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from PIL import Image, ImageDraw, ImageFont
+
+from deeplung.data.volume import Volume
+from deeplung.evaluate import CPM_FP_RATES, froc, match_scan
+
+ROOT = Path(__file__).resolve().parents[2]
+RUNS = ROOT / "outputs/runs"
+DETECTOR = ROOT / "outputs/detector"
+ANNOTATIONS = ROOT / "data/external/luna16/evaluation/evaluationScript/annotations"
+
+
+def _json(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None  # todavía no existe o se está escribiendo
+
+
+# Entrenamiento
+
+
+@dataclass
+class TrainingRun:
+    name: str
+    config: dict
+    histories: dict[int, pd.DataFrame]
+    finished_folds: list[int]
+    metrics: dict | None
+
+    @property
+    def n_folds(self) -> int:
+        return int(self.config.get("n_folds", 5))
+
+    @property
+    def current_fold(self) -> int | None:
+        running = [k for k in self.histories if k not in self.finished_folds]
+        return running[0] if running else None
+
+
+def list_runs(root: Path = RUNS) -> list[str]:
+    if not root.exists():
+        return []
+    runs = [p for p in root.iterdir() if (p / "config.json").exists()]
+    return [p.name for p in sorted(runs, key=lambda p: p.stat().st_mtime, reverse=True)]
+
+
+def load_run(name: str, root: Path = RUNS) -> TrainingRun:
+    folder = root / name
+    histories, finished = {}, []
+    for fold_dir in sorted(folder.glob("fold*")):
+        fold = int(fold_dir.name.removeprefix("fold"))
+        try:
+            history = pd.read_csv(fold_dir / "history.csv")
+        except (FileNotFoundError, pd.errors.EmptyDataError):
+            continue
+        histories[fold] = history
+        later = folder / f"fold{fold + 1}"
+        if later.exists() or (folder / "metrics.json").exists():
+            finished.append(fold)
+    return TrainingRun(
+        name,
+        _json(folder / "config.json") or {},
+        histories,
+        finished,
+        _json(folder / "metrics.json"),
+    )
+
+
+def runs_table(root: Path = RUNS) -> pd.DataFrame:
+    rows = []
+    for name in list_runs(root):
+        run = load_run(name, root)
+        m = run.metrics
+        row = {
+            "corrida": name,
+            "modelo": run.config.get("model"),
+            "partición": run.config.get("split"),
+            "aumento": bool(run.config.get("augment")),
+            "cubo (mm)": run.config.get("size"),
+            "estado": "terminada" if m else f"fold {len(run.histories)} de {run.n_folds}",
+        }
+        if m:
+            row |= {
+                "AUC": m["all"]["auc"],
+                "exactitud": m["all"]["accuracy"],
+                "AUC LUNA16": m["by_dataset"].get("luna16", {}).get("auc"),
+                "AUC LNDb": m["by_dataset"].get("lndb", {}).get("auc"),
+            }
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+# Detector
+
+
+@dataclass
+class DetectorRun:
+    name: str
+    config: dict
+    done: list[str]
+    detections: pd.DataFrame
+    seconds: list[float] = field(default_factory=list)
+    started: float | None = None
+    last_update: float | None = None
+
+    @property
+    def total(self) -> int:
+        return int(self.config.get("series", len(self.done)))
+
+    def eta_seconds(self) -> float | None:
+        remaining = self.total - len(self.done)
+        if remaining <= 0 or not self.done:
+            return None
+        if self.seconds:
+            per_scan = float(np.mean(self.seconds[-10:]))
+        elif self.started and self.last_update:
+            per_scan = (self.last_update - self.started) / len(self.done)
+        else:
+            return None
+        return per_scan * remaining
+
+
+def list_detector_runs(root: Path = DETECTOR) -> list[str]:
+    if not root.exists():
+        return []
+    return sorted(p.name for p in root.iterdir() if (p / "done.txt").exists())
+
+
+def load_detector_run(name: str, root: Path = DETECTOR) -> DetectorRun:
+    folder = root / name
+    done_file = folder / "done.txt"
+    done = done_file.read_text().split() if done_file.exists() else []
+    try:
+        detections = pd.read_csv(folder / "detections.csv")
+    except (FileNotFoundError, pd.errors.EmptyDataError):
+        detections = pd.DataFrame(
+            columns=["seriesuid", "coordX", "coordY", "coordZ", "probability"]
+        )
+    seconds = []
+    if (folder / "times.csv").exists():
+        with open(folder / "times.csv", encoding="utf-8") as f:
+            seconds = [float(r[1]) for r in csv.reader(f) if len(r) == 2]
+    started = (folder / "detections.csv").stat().st_ctime if done else None
+    last = done_file.stat().st_mtime if done else None
+    return DetectorRun(
+        name, _json(folder / "config.json") or {}, done, detections, seconds, started, last
+    )
+
+
+def _by_series(path: Path) -> dict[str, tuple[list, list]]:
+    out: dict[str, tuple[list, list]] = {}
+    with open(path, newline="", encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            xyz = [float(r[k]) for k in ("coordX", "coordY", "coordZ")]
+            entry = out.setdefault(r["seriesuid"], ([], []))
+            entry[0].append(xyz)
+            entry[1].append(float(r["diameter_mm"]))
+    return out
+
+
+def load_annotations(folder: Path = ANNOTATIONS):
+    """Nódulos e hallazgos ignorados de LUNA16, por serie."""
+    return _by_series(folder / "annotations.csv"), _by_series(folder / "annotations_excluded.csv")
+
+
+def scan_table(run: DetectorRun, nodules, ignored) -> tuple[pd.DataFrame, list]:
+    """Resumen por estudio terminado y los emparejamientos para el FROC."""
+    groups = dict(tuple(run.detections.groupby("seriesuid")))
+    rows, results = [], []
+    for uid in run.done:
+        det = groups.get(uid)
+        xyz = (
+            det[["coordX", "coordY", "coordZ"]].to_numpy() if det is not None else np.empty((0, 3))
+        )
+        scores = det["probability"].to_numpy() if det is not None else np.empty(0)
+        result = match_scan(xyz, scores, *nodules.get(uid, ([], [])), *ignored.get(uid, ([], [])))
+        results.append(result)
+        rows.append(
+            {
+                "estudio": uid,
+                "nódulos": result.n_nodules,
+                "encontrados": len(result.tp_scores),
+                "detecciones": len(scores),
+                "falsos > 0,5": int((result.fp_scores > 0.5).sum()),
+            }
+        )
+    return pd.DataFrame(rows), results
+
+
+def froc_table(results) -> pd.DataFrame | None:
+    if not any(r.n_nodules for r in results):
+        return None
+    sens = froc(results)
+    labels = ["1/8", "1/4", "1/2", "1", "2", "4", "8"]
+    return pd.DataFrame(
+        {"falsos por estudio": labels, "sensibilidad": sens, "fp": list(CPM_FP_RATES)}
+    )
+
+
+# Imágenes
+
+
+def _to_gray(hu: np.ndarray, low: float = -1000.0, high: float = 400.0) -> np.ndarray:
+    return (np.clip((hu - low) / (high - low), 0, 1) * 255).astype(np.uint8)
+
+
+def render_slice(
+    volume: Volume, center_xyz, marks: list[dict], half_mm: float | None = None, scale: int = 1
+) -> Image.Image:
+    """Corte axial que pasa por ``center_xyz`` con círculos en las marcas visibles.
+
+    Cada marca es un dict con xyz, diámetro (mm), color, texto y, si se quiere, ``below``
+    para poner el texto debajo y que no tape el de otra marca. Con ``half_mm`` se recorta
+    un cuadrado alrededor del centro (zoom).
+    """
+    cx, cy, cz = volume.world_to_voxel(center_xyz)
+    k = int(np.clip(round(cz), 0, volume.array.shape[0] - 1))
+    gray = _to_gray(np.asarray(volume.array[k], dtype=np.float32))
+    x0 = y0 = 0
+    if half_mm is not None:
+        hx = int(half_mm / volume.spacing[0])
+        hy = int(half_mm / volume.spacing[1])
+        x0 = int(np.clip(round(cx) - hx, 0, max(gray.shape[1] - 2 * hx, 0)))
+        y0 = int(np.clip(round(cy) - hy, 0, max(gray.shape[0] - 2 * hy, 0)))
+        gray = gray[y0 : y0 + 2 * hy, x0 : x0 + 2 * hx]
+    image = Image.fromarray(gray).convert("RGB")
+    if scale != 1:
+        image = image.resize((image.width * scale, image.height * scale), Image.Resampling.LANCZOS)
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.load_default(size=16)
+    for mark in marks:
+        mx, my, mz = volume.world_to_voxel(mark["xyz"])
+        radius_mm = max(mark["diameter"], 4.0) / 2
+        dz = abs(mz - k) * volume.spacing[2]
+        if dz > radius_mm + 2:
+            continue  # la marca no corta este plano
+        r = (radius_mm + 2) / volume.spacing[0] * scale
+        px, py = (mx - x0) * scale, (my - y0) * scale
+        draw.ellipse([px - r, py - r, px + r, py + r], outline=mark["color"], width=2)
+        if mark.get("text"):
+            ty = py + r - 14 if mark.get("below") else py - r - 4
+            draw.text((px + r + 4, ty), mark["text"], fill=mark["color"], font=font)
+    return image
+
+
+def format_duration(seconds: float | None) -> str:
+    if seconds is None:
+        return "-"
+    hours, rest = divmod(int(seconds), 3600)
+    return f"{hours} h {rest // 60:02d} min" if hours else f"{rest // 60} min {rest % 60:02d} s"
+
+
+def age(timestamp: float | None) -> str:
+    return "-" if timestamp is None else f"hace {format_duration(time.time() - timestamp)}"

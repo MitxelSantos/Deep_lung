@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from deeplung.evaluate import CPM_FP_RATES, cpm_interval, froc, match_scan
+from deeplung.progress import make_progress, peak_ram_gb
 
 EXTERNAL = Path("data/external")
 EVAL_DIR = EXTERNAL / "luna16/evaluation/evaluationScript/annotations"
@@ -48,7 +49,6 @@ def run_detector(series, root, weights, out_csv, roi):
     if done_file.exists():
         done |= set(done_file.read_text().split())
     pending = [s for s in series if s not in done]
-    print(f"{len(series) - len(pending)} estudios ya hechos, faltan {len(pending)}", flush=True)
     if not pending:
         return
 
@@ -56,11 +56,20 @@ def run_detector(series, root, weights, out_csv, roi):
     torch.backends.cudnn.benchmark = False
     detector = load_pretrained(weights, device, roi)
     new = not out_csv.exists()
-    with open(out_csv, "a", newline="", encoding="utf-8") as f, open(done_file, "a") as log:
+    times = out_csv.with_name("times.csv")
+    with (
+        open(out_csv, "a", newline="", encoding="utf-8") as f,
+        open(done_file, "a") as log,
+        open(times, "a", encoding="utf-8") as tlog,
+        make_progress() as progress,
+    ):
         writer = csv.writer(f)
         if new:
             writer.writerow(FIELDS)
-        for n, uid in enumerate(pending, 1):
+        task = progress.add_task(
+            "estudios", total=len(series), completed=len(series) - len(pending), info=""
+        )
+        for uid in pending:
             start = time.perf_counter()
             centers, sizes, scores = detect(detector, read_mhd(root / f"{uid}.mhd"), device)
             for c, s, p in zip(centers, sizes, scores, strict=True):
@@ -69,7 +78,16 @@ def run_detector(series, root, weights, out_csv, roi):
             log.write(uid + "\n")
             log.flush()
             secs = time.perf_counter() - start
-            print(f"{n}/{len(pending)}: {len(scores)} detecciones, {secs:.0f} s", flush=True)
+            tlog.write(f"{uid},{secs:.1f}\n")
+            tlog.flush()
+            strong = int((scores > 0.5).sum())
+            ram = peak_ram_gb()
+            progress.update(
+                task,
+                advance=1,
+                info=f"último: {len(scores)} detecciones, {strong} > 0,5, {secs:.0f} s, "
+                f"pico RAM {ram or 0:.1f} GB",
+            )
 
 
 def evaluate(series, out_csv, with_nodules_only):
@@ -109,6 +127,15 @@ def main():
     series = sorted(r["patient_id"] for r in read_csv(args.folds) if int(r["fold"]) == args.fold)
     args.out.mkdir(parents=True, exist_ok=True)
     out_csv = args.out / "detections.csv"
+    # Lo lee el panel para mostrar el avance y abrir las imágenes
+    run_info = {
+        "fold": args.fold,
+        "roi": args.roi,
+        "series": len(series),
+        "root": str(args.root.resolve()),
+        "weights": str(args.weights),
+    }
+    (args.out / "config.json").write_text(json.dumps(run_info, indent=2), encoding="utf-8")
     if not args.solo_evaluar:
         run_detector(series, args.root / "LUNA/Data", args.weights, out_csv, args.roi)
     metrics = {
