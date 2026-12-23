@@ -208,3 +208,26 @@ def test_hospital_rows_of_one_study_must_agree(tmp_path, monkeypatch):
     monkeypatch.setenv("DEEPLUNG_SITE", "hospital")
     with pytest.raises(ValueError, match="datos distintos"):
         hospital(labels, "Acta 12 de 2027")
+
+
+def test_rng_state_is_moved_to_the_cpu_before_restoring():
+    """En la GPU, el punto de control trae los estados en otro dispositivo: van a la CPU."""
+    import torch
+
+    from deeplung.detection import entrenar
+
+    class OtherDevice:
+        """Imita un tensor cargado en la GPU: torch.set_rng_state lo rechaza sin .cpu()."""
+
+        def __init__(self, tensor):
+            self.tensor = tensor
+
+        def cpu(self):
+            return self.tensor
+
+    state = entrenar.rng_state()
+    expected = torch.rand(3)
+    state["torch"] = OtherDevice(state["torch"])
+    state["cuda"] = []
+    entrenar.set_rng_state(state)
+    assert torch.equal(torch.rand(3), expected)

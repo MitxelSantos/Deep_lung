@@ -220,9 +220,11 @@ def rng_state() -> dict:
 
 
 def set_rng_state(state: dict) -> None:
-    torch.set_rng_state(state["torch"])
+    # torch exige los estados como ByteTensor en la CPU, aunque el punto de control
+    # se haya cargado en otro dispositivo
+    torch.set_rng_state(state["torch"].cpu())
     if state["cuda"] and torch.cuda.is_available():
-        torch.cuda.set_rng_state_all(state["cuda"])
+        torch.cuda.set_rng_state_all([s.cpu() for s in state["cuda"]])
     np.random.set_state(state["numpy"])
     random.setstate(state["python"])
 
@@ -280,7 +282,9 @@ def train(config: Config, root: Path, out_root: Path, resume: bool = False, prog
     scaler = torch.amp.GradScaler(device.type, enabled=config.amp)
     start_epoch, best, history = 0, {"cpm": -1.0, "epoca": 0}, []
     if resume:
-        state = torch.load(last, map_location=device, weights_only=False)
+        # en la CPU: el modelo y el optimizador copian sus tensores al dispositivo al
+        # cargarlos, y los estados aleatorios deben quedarse en la CPU
+        state = torch.load(last, map_location="cpu", weights_only=False)
         detector.network.load_state_dict(state["model"])
         optimizer.load_state_dict(state["optimizer"])
         scheduler.load_state_dict(state["scheduler"])
