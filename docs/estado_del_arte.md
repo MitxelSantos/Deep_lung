@@ -151,3 +151,36 @@ se puede decir que este detector las supere. Lo que sí se puede decir es que, c
 oficial, casi todo lo que el modelo publicado parecía perder era un error de posición
 corregible. La calibración debe repetirse para cada configuración (ventana, pesos), porque
 mide el sesgo de esa combinación.
+
+### Prueba externa en LNDb (236 estudios de otro hospital)
+
+`scripts/detectar_lndb.py` corrió el mismo detector, con la misma ventana, en las 236 TC de
+entrenamiento de LNDb (las de prueba no tienen anotaciones públicas), y `scripts/evaluar_lndb.py`
+las evalúa con la regla de LUNA16. Esta no es la métrica oficial del reto LNDb. La referencia son
+los nódulos de 3 mm o más, con el diámetro de la esfera equivalente al volumen anotado (768
+nódulos). Los menores de 3 mm y los «no nódulos» se ignoran. LNDb tiene de 1 a 3 lectores por
+estudio, así que también se reporta la variante con acuerdo de al menos dos (221 nódulos), más
+cercana a LUNA16, que pide 3 de 4.
+
+| Falsos positivos por estudio | 1/8 | 1/4 | 1/2 | 1 | 2 | 4 | 8 | CPM (IC 95 %) |
+|---|---|---|---|---|---|---|---|---|
+| Sin corregir | 0,104 | 0,155 | 0,227 | 0,287 | 0,341 | 0,366 | 0,388 | 0,267 (0,231 a 0,305) |
+| Corregido | 0,224 | 0,284 | 0,362 | 0,444 | 0,525 | 0,611 | 0,678 | 0,447 (0,411 a 0,484) |
+| Acuerdo >= 2, sin corregir | | | | | | | | 0,458 (0,398 a 0,519) |
+| Acuerdo >= 2, corregido | | | | | | | | 0,710 (0,655 a 0,761) |
+
+- **El sesgo se repite en otro hospital y con otros equipos:** 1,6, 1,5 y 1,2 mm (RAS), y
+  también crece con la caja. Confirma que está en los pesos y no en LUNA16.
+- **La corrección medida en LUNA16 lo elimina sin mirar ninguna etiqueta de LNDb:** el sesgo
+  medio queda en 0,3, 0,1 y 0,0 mm, la distancia media al centro baja de 2,65 a 0,96 mm y los
+  nódulos encontrados con algún puntaje pasan de 322 a 560 de 768 (de 141 a 211 de 221 con
+  acuerdo >= 2).
+- **Aun corregido, rinde bastante menos que en LUNA16** (0,447 frente a 0,915). Hay dos
+  razones visibles. La primera: el 75 % de la referencia de LNDb son nódulos de 3 a 6 mm, muchos
+  marcados por un solo radiólogo, y ahí encuentra 385 de 579, frente a 126 de 136 de 6 a 10 mm.
+  La segunda: la sensibilidad sigue subiendo hasta 8 falsos positivos, así que muchos aciertos
+  tienen puntajes bajos. Parte de esos «falsos positivos» pueden ser hallazgos que LNDb no
+  anotó; no se revisaron uno por uno.
+- Para comparar con el reto LNDb haría falta su métrica oficial y su conjunto de prueba, que
+  no son públicos. Lo que esta prueba sí muestra es que la corrección se traslada a otro
+  hospital y que el punto débil son los nódulos pequeños de un solo lector.

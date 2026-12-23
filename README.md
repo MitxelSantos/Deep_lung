@@ -61,6 +61,11 @@ modelo no vio al entrenar), con la regla oficial del reto.
   los estudios de calibración (0,907 a 0,915).
 - Es un solo subconjunto y con ventana de 192x192x80. Las cifras publicadas de 0,84 a 0,88 usan
   otras particiones y reglas, así que no son directamente comparables.
+- **En LNDb (236 estudios de otro hospital, con la misma regla) el sesgo se repite** (1,6, 1,5
+  y 1,2 mm) y la corrección ajustada en LUNA16 lo elimina sin mirar etiquetas de LNDb: el CPM
+  pasa de 0,267 a 0,447 con todos los nódulos de 3 mm o más, y de 0,458 a 0,710 con los que
+  marcaron al menos dos radiólogos. La diferencia con LUNA16 se concentra en los nódulos de 3 a
+  6 mm de un solo lector, que son el 75 % de la referencia de LNDb.
 
 Las cifras de referencia y el plan de modelos están en
 [estado del arte](docs/estado_del_arte.md).
@@ -226,7 +231,7 @@ equipo marcado como del hospital. Ver [reglas para datos clínicos](docs/datos_c
 
 - Repetir el detector con la ventana del bundle (512x512x192) en una GPU de 16 GB o más, y
   recalibrar el sesgo de posición para esa configuración.
-- Evaluar el detector en LNDb (otro hospital), con y sin la corrección.
+- Mostrar las anotaciones de LNDb en el visor del panel.
 - Reducción de falsos positivos y segmentación con nnU-Net en LNDb.
 
 ## Publicaciones de origen
