@@ -95,8 +95,11 @@ positivos por estudio:
 - **La corrección se midió en 30 estudios de entrenamiento** (subconjuntos 1 a 9), sin mirar
   etiquetas de prueba. Es estable con la mitad de esos estudios (CPM de 0,907 a 0,915), y el
   script oficial de LUNA16 da exactamente lo mismo.
-- **Usar la ResNet29 como filtro de falsos positivos no mejora:** el peso que se elige en
-  calibración es cero. Se entrenó con negativos más fáciles que los errores del detector.
+- **Usar la ResNet29 como filtro de falsos positivos no mejora**, ni siquiera reentrenada con
+  931 falsos positivos reales del detector («negativos difíciles»): el peso que se elige en
+  estudios de entrenamiento es cero. Ahora descarta el 86 % de esos errores, pero entre las
+  detecciones de puntaje alto, que deciden el CPM, separa peor que el propio detector (AUC de
+  0,860 frente a 0,908).
 
 > [!NOTE]
 > Es un solo subconjunto, con ventana de 192x192x80 por la GPU de 4 GB. Las cifras publicadas
@@ -252,6 +255,14 @@ python scripts\evaluar_lndb.py --root "D:\ruta\a\los\datos"
 
 # ResNet29 como filtro de falsos positivos (el peso se elige en calibración)
 python scripts\filtrar_resnet29.py --root "D:\ruta\a\los\datos" --run outputs\detector\monai_fold0_calibrado
+
+# Segundo intento: negativos difíciles. El detector corre en 100 estudios de entrenamiento,
+# sus falsos positivos se recortan como cubos y la ResNet29 se reentrena con ellos
+python scripts\evaluar_detector.py --root "D:\ruta\a\los\datos" --fold 1 2 3 4 5 6 7 8 9 --series outputs\detector\negativos_series.txt --out outputs\detector\monai_negativos
+python scripts\negativos_dificiles.py --root "D:\ruta\a\los\datos"
+python -m deeplung.train configs\resnet29_dificiles.yaml
+# el peso se elige en esos 100 estudios, con la corrección fija (medida en los otros 30)
+python scripts\filtrar_resnet29.py --root "D:\ruta\a\los\datos" --run outputs\detector\monai_fold0_calibrado --calibracion outputs\detector\monai_negativos --correccion-fija --clasificador outputs\runs\resnet29_dificiles
 ```
 
 La corrección que usa el panel está en `configs/correccion_monai.json`: seis números, sin datos
@@ -400,7 +411,8 @@ hospital. Ver [reglas para datos clínicos](docs/datos_clinicos.md).
 
 ## Pendiente
 
-- [ ] Reentrenar la ResNet29 con los falsos positivos del detector como negativos (en curso).
+- [x] Reentrenar la ResNet29 con los falsos positivos del detector como negativos: no mejora
+  el CPM (ver [estado del arte](docs/estado_del_arte.md)).
 - [ ] Entrenar el detector propio con LUNA16 y LNDb en una GPU de 24 GB o más (el código está
   listo y probado) y, en la fase 4, afinarlo con estudios del hospital.
 - [ ] Probar el lector DICOM con estudios reales de tomógrafo, incluidos los comprimidos.

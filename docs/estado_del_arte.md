@@ -42,7 +42,7 @@ ella existe [LUNA25](https://zenodo.org/records/14223624).
 |---|---|
 | 1. ResNet29 de la tesis en PyTorch, como referencia histórica | Hecho: AUC 0,965 por paciente |
 | 2. RetinaNet 3D de MONAI y luego Deformable DETR preentrenado | RetinaNet evaluado y corregido (CPM 0,915); DETR pendiente de GPU |
-| 3. Reducción de falsos positivos: ResNet 3D pequeña frente a un modelo fundacional congelado | La ResNet29 tal como está no ayuda; en curso el reentrenamiento con negativos difíciles |
+| 3. Reducción de falsos positivos: ResNet 3D pequeña frente a un modelo fundacional congelado | La ResNet29 no ayuda, ni con negativos difíciles; falta probar un modelo preentrenado |
 | 4. Segmentación con nnU-Net ResEnc en LNDb | Pendiente |
 | 5. Entrenar en LUNA16 y evaluar en LNDb, para medir la generalización a otro hospital | Hecho con el detector publicado (CPM 0,447 corregido); falta con un detector propio |
 | 6. Detector propio con LUNA16 y LNDb, y después afinado con el hospital | Código listo y probado (`deeplung.detection`); falta una GPU de 24 GB o más |
@@ -213,4 +213,39 @@ Por qué no ayuda:
 
 Para que sirva habría que reentrenarla con los falsos positivos del detector como negativos
 (minería de negativos difíciles) en estudios de entrenamiento, y elegir w en estudios distintos
-de los usados para la corrección.
+de los usados para la corrección. Eso es lo que hace el segundo intento.
+
+### Segundo intento: la ResNet29 con negativos difíciles
+
+- **Negativos:** el detector corrió en 100 estudios de entrenamiento (subconjuntos 1 a 9, semilla
+  1), distintos de los 30 de calibración y del subconjunto 0. Dio 1555 detecciones y CPM de 0,768
+  sin corregir. Con la corrección aplicada, las que quedan a más de 1,5 radios de todo nódulo y de
+  todo hallazgo ignorado (y a más de 5 mm de estos) son 931 negativos difíciles en 99 estudios; 89
+  tienen puntaje de 0,5 o más (`scripts/negativos_dificiles.py`). Cada cubo conserva al paciente
+  de LUNA16, así que nunca cae en un fold distinto del de sus otros cubos.
+- **Entrenamiento:** desde cero, con la misma receta y los 5 folds por paciente
+  (`configs/resnet29_dificiles.yaml`). AUC de 0,953 (IC 0,946 a 0,962): 0,989 en LUNA16 y 0,817
+  en LNDb. Fuera de su fold, descarta el 86 % de los negativos difíciles (puntaje medio 0,18).
+- **Elección del peso:** en los 100 estudios, con la corrección fija medida en los otros 30. Así
+  ninguno de los dos pasos se ajustó con las etiquetas donde se elige w. CPM según w: 0,963 con
+  0, 0,961 con 0,25, 0,943 con 0,5, 0,919 con 0,75 y 0,810 con 1. **Se elige w = 0** y la prueba
+  queda igual: 0,915 en el subconjunto 0 y 0,447 en LNDb (0,710 con acuerdo de 2 o más).
+
+Por qué sigue sin ayudar, medido en esas 1555 detecciones:
+
+| Detecciones | Aciertos | Falsos positivos | AUC del detector | AUC de la ResNet29 |
+|---|---|---|---|---|
+| Todas | 142 | 931 | 0,913 | **0,945** |
+| Puntaje de 0,5 o más | 118 | 89 | **0,908** | 0,860 |
+| Puntaje de 0,9 o más | 101 | 12 | **0,734** | 0,698 |
+
+En el total la ResNet29 ya separa mejor que el detector: los negativos difíciles sí le
+enseñaron a reconocer sus errores. Pero el CPM se decide entre las detecciones de puntaje alto, y
+ahí sigue por debajo. Entre las 207 de puntaje 0,5 o más, un corte en 0,5 de la ResNet29
+quitaría 60 de los 89 falsos positivos y también 10 de los 118 nódulos. Perder el 8 % de la
+sensibilidad cuesta más en el CPM que lo que se gana en falsos positivos.
+
+Conclusión: el límite ya no son los negativos fáciles. Una red 3D pequeña entrenada desde cero
+con cubos de 24 mm no le gana al detector donde importa. No vale la pena insistir con la
+ResNet29. Los caminos razonables son un modelo preentrenado (paso 3 del plan) o el detector
+propio, que aprende de sus errores en el mismo entrenamiento.
