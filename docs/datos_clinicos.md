@@ -30,10 +30,16 @@ evaluación con pacientes ocurren allí. El equipo del hospital necesitará una 
   con `DEEPLUNG_SITE=hospital`. Es una barrera contra descuidos, no contra alguien que quiera
   saltársela.
 - `require_deidentified` rechaza un DICOM que conserve campos de riesgo.
+- El lector de series DICOM (`deeplung.data.dicom`) solo informa los **nombres** de los campos
+  de riesgo que encuentra, nunca sus valores.
+- La página «Analizar estudio» del panel se niega a abrir un DICOM con campos de riesgo fuera de
+  un equipo marcado con `DEEPLUNG_SITE=hospital`. Dentro del hospital lo abre con un aviso.
+- El panel escucha solo en el propio equipo. Un estudio subido se copia a memoria y su carpeta
+  temporal se borra enseguida; no se guarda en disco ni en `outputs/`.
 - Los errores no muestran identificadores ni valores.
 
 **No controla** los UID ni el texto escrito sobre la imagen. Eso requiere el protocolo de
-anonimización y revisión humana. Todavía no existe un comando que lea DICOM.
+anonimización y revisión humana.
 
 ## Pesos y resultados
 
@@ -46,3 +52,11 @@ autorización expresa. En los informes solo van resultados agregados.
 Antes de ajustar el modelo se reserva un grupo de pacientes para la prueba final. Se reporta el
 rendimiento antes y después del ajuste, con intervalos de confianza y por tamaño de nódulo y
 equipo. El uso asistencial exigiría, además, validación prospectiva y revisión regulatoria.
+
+## Conexión con el PACS
+
+La integración futura con el PACS del hospital empezaría en **modo silencioso**: un equipo de
+investigación dentro del hospital recibe copias de las TC de tórax, corre el detector y guarda
+sus resultados sin devolver nada al PACS, al sistema de información ni al radiólogo. Sirve solo
+para medir el rendimiento con estudios del hospital. Requiere las mismas aprobaciones de este
+documento, y la anonimización ocurre antes de que el estudio llegue a ese equipo.

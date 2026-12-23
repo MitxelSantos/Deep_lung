@@ -1,13 +1,50 @@
 # deep-lung
 
-Detección de nódulos pulmonares en tomografía computarizada, rehecha de forma reproducible y
-evaluada por paciente.
+**Detección de nódulos pulmonares en tomografía computarizada, rehecha de forma reproducible y
+evaluada por paciente.**
+
+[![Pruebas](https://github.com/MitxelSantos/Deep_lung/actions/workflows/tests.yml/badge.svg)](https://github.com/MitxelSantos/Deep_lung/actions/workflows/tests.yml)
+[![Licencia MIT](https://img.shields.io/badge/licencia-MIT-green)](LICENSE)
+![Python 3.14](https://img.shields.io/badge/python-3.14-3776AB?logo=python&logoColor=white)
+![PyTorch 2.15](https://img.shields.io/badge/PyTorch-2.15-EE4C2C?logo=pytorch&logoColor=white)
+![MONAI 1.6.2](https://img.shields.io/badge/MONAI-1.6.2-00A3E0)
+![Docker](https://img.shields.io/badge/Docker-GPU%20o%20CPU-2496ED?logo=docker&logoColor=white)
+![MLflow](https://img.shields.io/badge/MLflow-3.19-0194E2?logo=mlflow&logoColor=white)
 
 Este proyecto retoma el trabajo de grado de Jose Miguel Santos Naranjo (Universidad de Ibagué,
 2023, publicado en SPIE 11842) y lo rehace con PyTorch y MONAI. El objetivo no es solo repetir
 las cifras: es comprobar cuáles se sostienen cuando la evaluación se hace bien.
 
-**Es software de investigación: no es un dispositivo médico ni debe usarse para diagnosticar.**
+> [!CAUTION]
+> Es software de investigación. No es un dispositivo médico ni debe usarse para diagnosticar.
+
+## En una mirada
+
+| Pregunta | Resultado |
+|---|---|
+| ¿Se sostiene el 97 % de exactitud de la tesis? | **No.** El 84 % sin aumento sí se reproduce; bien evaluada por paciente, la ResNet29 llega a AUC **0,965** |
+| ¿Cuánto rinde el detector publicado de MONAI en LUNA16? | CPM **0,747** con la regla oficial |
+| ¿Por qué pierde nódulos? | Sus cajas salen corridas **~1,8 mm** siempre hacia el mismo lado: un sesgo en los pesos publicados |
+| ¿Y corrigiendo ese sesgo? | CPM **0,915** (IC 95 % 0,860 a 0,964), los 112 nódulos encontrados, verificado con el script oficial |
+| ¿Funciona en otro hospital? | En LNDb el sesgo se repite y la misma corrección lo elimina: CPM de 0,267 a **0,447** (0,710 con acuerdo de dos lectores) |
+
+```mermaid
+flowchart LR
+    A["TC en .mhd o DICOM"] --> B["Remuestreo a 0,7 x 0,7 x 1,25 mm"]
+    B --> C["RetinaNet 3D de MONAI"]
+    C --> D["Corrección de posición<br/>medida en entrenamiento"]
+    D --> E["Candidatos con puntaje"]
+    E --> F["FROC y CPM<br/>regla oficial de LUNA16"]
+    E --> G["Panel: visor y<br/>Analizar estudio"]
+```
+
+## Contenido
+
+- [Resultados](#resultados): revisión de la tesis, clasificación de cubos y detección
+- [Panel](#panel): seguimiento en vivo y análisis de un estudio nuevo
+- [Cómo usarlo](#cómo-usarlo): datos, instalación, entrenamiento, detector, MLflow y Docker
+- [Decisiones](#decisiones) y [datos clínicos](#datos-clínicos)
+- [Pendiente](#pendiente)
 
 ## Resultados
 
@@ -25,7 +62,8 @@ El detalle está en [hallazgos sobre la tesis](docs/hallazgos_tesis.md).
 
 ### Clasificación de cubos (ResNet29 de la tesis, en PyTorch)
 
-Cinco folds, LUNA16 y LNDb juntos, cubos con la orientación corregida.
+Cinco folds por paciente, LUNA16 y LNDb juntos, cubos con la orientación corregida. Se entrenó
+desde cero en este proyecto; no se usan los pesos de 2023.
 
 | Variante | AUC (IC 95 %) | Exactitud |
 |---|---|---|
@@ -35,58 +73,73 @@ Cinco folds, LUNA16 y LNDb juntos, cubos con la orientación corregida.
 | Partición por paciente, sin aumento | 0,911 | 84,0 % |
 | Partición por paciente, cubo de 24 mm y aumento correcto | **0,965** (0,957 a 0,973) | **90,4 %** |
 
-El 84,3 % de la tesis sin aumento sí se reproduce (84,0 %). El aumento de datos ayuda de verdad,
-pero el 97 % no se sostiene. El promedio esconde una diferencia grande entre conjuntos: AUC de
-0,995 en LUNA16 y de 0,795 en LNDb, que sigue siendo el punto débil.
+El aumento de datos ayuda de verdad, pero el 97 % no se sostiene. El promedio esconde una
+diferencia grande entre conjuntos: AUC de 0,995 en LUNA16 y de 0,795 en LNDb.
 
 ### Detección en estudio completo (RetinaNet 3D de MONAI)
 
 Detector preentrenado de MONAI evaluado en el subconjunto 0 de LUNA16 (89 estudios que el
-modelo no vio al entrenar), con la regla oficial del reto.
+modelo no vio al entrenar), con la regla oficial del reto. Sensibilidad según los falsos
+positivos por estudio:
 
-| Falsos positivos por estudio | 1/8 | 1/4 | 1/2 | 1 | 2 | 4 | 8 |
-|---|---|---|---|---|---|---|---|
-| Sin corregir | 0,616 | 0,679 | 0,750 | 0,759 | 0,804 | 0,804 | 0,821 |
-| Con corrección de posición | 0,795 | 0,866 | 0,884 | 0,911 | 0,964 | 0,991 | 0,991 |
+| Falsos positivos por estudio | 1/8 | 1/4 | 1/2 | 1 | 2 | 4 | 8 | CPM (IC 95 %) |
+|---|---|---|---|---|---|---|---|---|
+| Sin corregir | 0,616 | 0,679 | 0,750 | 0,759 | 0,804 | 0,804 | 0,821 | 0,747 (0,667 a 0,838) |
+| **Con corrección de posición** | 0,795 | 0,866 | 0,884 | 0,911 | 0,964 | 0,991 | 0,991 | **0,915** (0,860 a 0,964) |
 
-- **Sin corregir, CPM de 0,747** (IC 95 % de 0,667 a 0,838, bootstrap por paciente). Parecía
-  perder 20 nódulos, sobre todo de 3 a 6 mm.
-- **Los 20 tenían una detección encima, pero corrida.** El modelo publicado desplaza sus cajas
-  unos 1,5 a 1,9 mm hacia la derecha, adelante y arriba, más cuanto más grande es la caja, y en
-  nódulos pequeños eso las deja fuera del radio. El sesgo está en los pesos: no cambia con una
-  ventana más grande, no viene del remuestreo y aparece igual en estudios de entrenamiento.
-- **Con la corrección medida en 30 estudios de entrenamiento** (subconjuntos 1 a 9, sin
-  etiquetas de prueba), el CPM sube a **0,915** (IC 95 % de 0,860 a 0,964) y encuentra los 112
-  nódulos. El script oficial de LUNA16 da lo mismo, y el resultado es estable con la mitad de
-  los estudios de calibración (0,907 a 0,915).
-- Es un solo subconjunto y con ventana de 192x192x80. Las cifras publicadas de 0,84 a 0,88 usan
-  otras particiones y reglas, así que no son directamente comparables.
-- **En LNDb (236 estudios de otro hospital, con la misma regla) el sesgo se repite** (1,6, 1,5
-  y 1,2 mm) y la corrección ajustada en LUNA16 lo elimina sin mirar etiquetas de LNDb: el CPM
-  pasa de 0,267 a 0,447 con todos los nódulos de 3 mm o más, y de 0,458 a 0,710 con los que
-  marcaron al menos dos radiólogos. La diferencia con LUNA16 se concentra en los nódulos de 3 a
-  6 mm de un solo lector, que son el 75 % de la referencia de LNDb.
+- **Los 20 nódulos que parecía perder tenían una detección encima, pero corrida.** El modelo
+  publicado desplaza sus cajas unos 1,5 a 1,9 mm hacia la derecha, adelante y arriba, más cuanto
+  más grande es la caja. En nódulos de 3 a 6 mm eso las deja fuera del radio.
+- **El sesgo está en los pesos:** no cambia con una ventana más grande, no viene del remuestreo y
+  aparece igual en estudios de entrenamiento.
+- **La corrección se midió en 30 estudios de entrenamiento** (subconjuntos 1 a 9), sin mirar
+  etiquetas de prueba. Es estable con la mitad de esos estudios (CPM de 0,907 a 0,915), y el
+  script oficial de LUNA16 da exactamente lo mismo.
+- **Usar la ResNet29 como filtro de falsos positivos no mejora:** el peso que se elige en
+  calibración es cero. Se entrenó con negativos más fáciles que los errores del detector.
 
-Las cifras de referencia y el plan de modelos están en
+> [!NOTE]
+> Es un solo subconjunto, con ventana de 192x192x80 por la GPU de 4 GB. Las cifras publicadas
+> de 0,84 a 0,88 usan otras particiones y reglas de acierto, así que no son directamente
+> comparables.
+
+#### Prueba externa en LNDb (236 estudios de un hospital de Portugal)
+
+Misma regla, referencia de nódulos de 3 mm o más. LNDb tiene de 1 a 3 lectores por estudio.
+
+| Referencia | Nódulos | CPM sin corregir | CPM corregido |
+|---|---|---|---|
+| Todos los nódulos de 3 mm o más | 768 | 0,267 (0,231 a 0,305) | **0,447** (0,411 a 0,484) |
+| Marcados por al menos dos radiólogos | 221 | 0,458 (0,398 a 0,519) | **0,710** (0,655 a 0,761) |
+
+El sesgo se repite (1,6, 1,5 y 1,2 mm) y la corrección medida en LUNA16 lo elimina sin usar
+etiquetas de LNDb. La diferencia con LUNA16 se concentra en los nódulos de 3 a 6 mm marcados por
+un solo lector, que son el 75 % de la referencia.
+
+El análisis completo, las cifras de referencia y el plan de modelos están en
 [estado del arte](docs/estado_del_arte.md).
 
-## Panel en vivo
+## Panel
 
-Mientras algo entrena o detecta, un panel de Streamlit lee `outputs/` y se actualiza solo:
+Un panel de Streamlit lee `outputs/` y se actualiza solo. Tiene tres páginas:
 
-- **Detector**: estudios hechos, tiempo restante, FROC y CPM parciales, sensibilidad por
-  tamaño de nódulo y un visor de cortes con los nódulos anotados y las detecciones, con ventana
-  de pulmón o mediastino, botones de corte anterior y siguiente y reproducción.
-- **Analizar estudio**: corre el detector, con la corrección de posición, sobre un estudio
-  nuevo (un `.mhd` o una carpeta DICOM, por ruta o subido) y muestra los candidatos. Todo queda
-  en el equipo y no se guarda nada. Un DICOM con datos del paciente solo se abre en un equipo
-  marcado como del hospital (`DEEPLUNG_SITE=hospital`). Es una herramienta de investigación,
-  no un dispositivo médico.
-- **Entrenamiento**: curvas de pérdida y AUC por época y fold, y la comparación entre corridas.
+| Página | Qué muestra |
+|---|---|
+| **Analizar estudio** | Corre el detector con la corrección sobre un estudio nuevo (un `.mhd` o una carpeta DICOM, por ruta o subido) y muestra los candidatos en el visor |
+| **Evaluación del detector** | Estudios hechos, tiempo restante, FROC y CPM, sensibilidad por tamaño y un visor con los nódulos anotados y las detecciones |
+| **Entrenamiento** | Curvas de pérdida y AUC por época y fold, y la comparación entre corridas |
+
+El visor tiene ventana de pulmón o mediastino, botones de corte anterior y siguiente y un
+botón para reproducir los cortes.
 
 ![Panel del detector: métricas, FROC, sensibilidad por tamaño y tabla por estudio](docs/img/panel_detector.png)
 
+<details>
+<summary>Panel de entrenamiento</summary>
+
 ![Panel de entrenamiento: curvas de pérdida y AUC por fold y resultado de prueba](docs/img/panel_entrenamiento.png)
+
+</details>
 
 ```powershell
 # PowerShell, en la carpeta del repositorio y con el entorno activado
@@ -94,10 +147,15 @@ streamlit run app\streamlit_app.py
 # Se abre en http://127.0.0.1:8501; solo responde en este equipo
 ```
 
-El panel muestra tomografías, así que `.streamlit/config.toml` lo deja escuchando solo en este
-equipo, sin enviar estadísticas de uso y sin cargar recursos externos.
+> [!IMPORTANT]
+> El panel muestra tomografías. Escucha solo en este equipo, no envía estadísticas de uso ni
+> carga recursos externos, y lo que se sube se copia a memoria sin dejar archivos. Un DICOM que
+> conserva datos del paciente solo se abre en un equipo marcado como del hospital
+> (`DEEPLUNG_SITE=hospital`), y el panel nunca muestra esos valores.
 
-## Datos
+## Cómo usarlo
+
+### Datos
 
 Los datos no están en el repositorio. Se necesita una carpeta con esta estructura:
 
@@ -123,21 +181,25 @@ tar -xf data\external\luna16\evaluationScript.zip -C data\external\luna16
 tar -xf data\external\lndb\masks.rar -C data\external\lndb
 ```
 
-## Uso
-
-En PowerShell, desde la carpeta del repositorio y con Python 3.11 o superior:
+### Instalación y pruebas
 
 ```powershell
-# Crear un entorno propio y activarlo
+# PowerShell, en la carpeta del repositorio, con Python 3.11 o superior
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
-# Instalar el paquete con las herramientas de desarrollo
-pip install -e ".[dev]"
+# PyTorch con CUDA 13.2 (la versión que exige MONAI) y el resto, con las versiones fijas
+pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cu132
+pip install -c requirements\constraints.txt -e ".[train,panel,dev,tracking]"
 
-# Ejecutar las pruebas (no necesitan datos)
+# Las pruebas no necesitan datos ni GPU
 pytest
+```
 
+<details>
+<summary>Revisar los datos y extraer cubos</summary>
+
+```powershell
 # Comprobar que los volúmenes y las anotaciones coinciden
 deeplung check luna16 --root "D:\ruta\a\los\datos"
 
@@ -148,48 +210,76 @@ deeplung folds luna16 --root "D:\ruta\a\los\datos" --out outputs\folds_luna16.cs
 deeplung cubes lndb --root "D:\ruta\a\los\datos" --out outputs\cubos --limit 12
 ```
 
+</details>
+
 ### Entrenar y detectar
 
 ```powershell
-# PyTorch con CUDA 13.2 (la versión que exige MONAI) y el resto de dependencias
-pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cu132
-pip install -e ".[train,panel,dev]"
-
 # Entrenar un clasificador de cubos; la terminal muestra el avance por época y por lote
 python -m deeplung.train configs\resnet29_patient_aug.yaml
 
-# Correr el detector de MONAI en el subconjunto 0 de LUNA16 (se puede interrumpir y retomar)
+# Detector de MONAI en el subconjunto 0 de LUNA16 (se puede interrumpir y retomar)
 python scripts\evaluar_detector.py --root "D:\ruta\a\los\datos" --fold 0
 ```
 
-Con una GTX 1650 de 4 GB se puede evaluar el detector (unas 2,5 horas por fold), pero
+Con una GTX 1650 de 4 GB se puede evaluar el detector (unas 2,5 horas por subconjunto), pero
 entrenarlo requiere una GPU de 16 GB o más.
+
+<details>
+<summary>Corrección de posición, LNDb y filtro con la ResNet29</summary>
+
+```powershell
+# Medir el sesgo en estudios de entrenamiento y corregir el subconjunto 0
+python scripts\calibrar_desplazamiento.py outputs\detector\monai_calibracion outputs\detector\monai_fold0
+
+# Comparar con el script oficial de LUNA16 (necesita un entorno con scikit-learn y matplotlib)
+python scripts\comparar_script_oficial.py --python C:\ruta\a\otro\venv\Scripts\python.exe
+
+# Prueba externa: detectar y evaluar las 236 TC de LNDb, con y sin corrección
+python scripts\detectar_lndb.py --root "D:\ruta\a\los\datos"
+python scripts\evaluar_lndb.py --root "D:\ruta\a\los\datos"
+
+# ResNet29 como filtro de falsos positivos (el peso se elige en calibración)
+python scripts\filtrar_resnet29.py --root "D:\ruta\a\los\datos" --run outputs\detector\monai_fold0_calibrado
+```
+
+La corrección que usa el panel está en `configs/correccion_monai.json`: seis números, sin datos
+de pacientes.
+
+</details>
 
 ### Registro de corridas con MLflow
 
-Cada entrenamiento y cada corrida del detector se registran solos en MLflow al terminar:
-parámetros, métricas (también por época y fold) y archivos de resultados. Se guardan en
-`outputs/mlflow/` (fuera de git) y con la telemetría de MLflow apagada. Es opcional: sin el
-extra `tracking`, o con `DEEPLUNG_MLFLOW=0`, no se registra nada.
+Cada entrenamiento y cada corrida del detector se registran solos al terminar: parámetros,
+métricas (también por época y fold) y archivos de resultados. Se guardan en `outputs/mlflow/`,
+fuera de git y con la telemetría apagada. Sin el extra `tracking`, o con `DEEPLUNG_MLFLOW=0`, no
+se registra nada.
+
+<details>
+<summary>Comandos de MLflow</summary>
 
 ```powershell
-# Instalar el extra y registrar las corridas que ya estaban en outputs/
-pip install -e ".[tracking]"
+# Registrar las corridas que ya estaban en outputs/
 python scripts\registrar_mlflow.py
 
-# Ver y comparar las corridas en http://127.0.0.1:5000
+# Ver y comparar las corridas en http://127.0.0.1:5000 (Ctrl+C para cerrarlo)
 mlflow ui --backend-store-uri sqlite:///outputs/mlflow/mlflow.db
 ```
 
 Con `MLFLOW_TRACKING_URI` se puede apuntar a otro servidor, por ejemplo uno junto a una GPU
 alquilada.
 
+</details>
+
 ### Con Docker
 
-La misma imagen corre en una GPU local, en una alquilada o solo con CPU. Los datos no entran
-en la imagen: se montan solo para lectura y lo único que se escribe es `outputs/`. Para usar
-la GPU hace falta el controlador de NVIDIA y Docker Desktop con WSL 2 (o el NVIDIA Container
-Toolkit en Linux).
+La misma imagen corre en una GPU local, en una alquilada o solo con CPU, y da los mismos
+resultados que el entorno local. Los datos no entran en la imagen: se montan solo para lectura
+y lo único que se escribe es `outputs/`. Para la GPU hace falta el controlador de NVIDIA y
+Docker Desktop con WSL 2, o el NVIDIA Container Toolkit en Linux.
+
+<details>
+<summary>Comandos de Docker</summary>
 
 ```powershell
 # PowerShell, en la carpeta del repositorio. Carpeta con LUNA/ y LNDB/
@@ -203,13 +293,30 @@ docker compose run --rm pruebas
 docker compose run --rm detector
 docker compose run --rm detector --roi 512 512 192 --out outputs/detector/monai_fold0_roi512
 
-# Panel en http://127.0.0.1:8501 (solo responde en este equipo)
+# Panel en http://127.0.0.1:8501 y MLflow en http://127.0.0.1:5000
 docker compose up panel
+docker compose up mlflow
+
+# Si el puerto ya está ocupado, elegir otro
+$env:PANEL_PUERTO = "8502"; docker compose up panel
 ```
 
 Sin GPU: `docker build -t deeplung:cpu --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu .`.
 La integración continua construye esa variante y corre las pruebas y el panel dentro de ella.
 Las versiones de todas las dependencias están fijas en `requirements/constraints.txt`.
+
+</details>
+
+### Estructura
+
+```
+app/            panel de Streamlit (una página por archivo en app_pages/)
+configs/        configuraciones de entrenamiento y corrección del detector
+docs/           hallazgos de la tesis, estado del arte y reglas para datos clínicos
+scripts/        detector, calibración, LNDb, comparación con el script oficial y MLflow
+src/deeplung/   paquete: lectura de volúmenes y DICOM, cubos, modelos, métricas y panel
+tests/          pruebas con pytest, incluido el panel con AppTest
+```
 
 ## Decisiones
 
@@ -217,27 +324,33 @@ Las versiones de todas las dependencias están fijas en `requirements/constraint
 - En LUNA16 se usan los diez subconjuntos oficiales del reto (`folds luna16 --official`). Sin
   ese archivo, `folds` genera otros y avisa que no son comparables con otros trabajos.
 - El FROC sigue el script oficial de LUNA16, incluido el límite de 100 detecciones por estudio.
-  Sobre las 89 detecciones reales del subconjunto 0 da las mismas siete sensibilidades que
-  el script oficial, con diferencias menores que 10⁻⁹ (`scripts\comparar_script_oficial.py`).
-  Esa comparación encontró y corrigió un error en la interpolación entre escalones de la
-  curva, que subía el CPM en 0,001.
+  Con las detecciones reales de los 89 estudios del subconjunto 0 da las mismas siete
+  sensibilidades que el script oficial, con diferencias menores que 10⁻⁹
+  (`scripts\comparar_script_oficial.py`). Esa comparación encontró y corrigió un error en la
+  interpolación entre escalones de la curva, que subía el CPM en 0,001.
+- Toda corrección o combinación se ajusta en estudios de entrenamiento y se aplica a los de
+  prueba sin mirar sus etiquetas. Los scripts se niegan a correr si los dos grupos comparten
+  estudios.
 - LUNA16 identifica series y no pacientes, así que cada serie se trata como un paciente.
 - Los cubos se guardan en HU. La ventana de intensidad se aplica al entrenar.
 - Semillas y versiones fijas (torch 2.15.0, MONAI 1.6.2) para que los resultados se repitan.
 
 ## Datos clínicos
 
-Una fase futura contempla ajustar el modelo con estudios de un hospital. Eso solo ocurrirá con
-aprobación del comité de ética, con los estudios anonimizados dentro del hospital y sin que
-salgan de él. El código ya incluye una barrera que impide abrir datos clínicos fuera de un
-equipo marcado como del hospital. Ver [reglas para datos clínicos](docs/datos_clinicos.md).
+Una fase futura contempla ajustar y evaluar el modelo con estudios de un hospital. Eso solo
+ocurrirá con aprobación del comité de ética, con los estudios anonimizados dentro del hospital y
+sin que salgan de él. El código impide abrir datos clínicos fuera de un equipo marcado como del
+hospital. Ver [reglas para datos clínicos](docs/datos_clinicos.md).
 
 ## Pendiente
 
-- Repetir el detector con la ventana del bundle (512x512x192) en una GPU de 16 GB o más, y
-  recalibrar el sesgo de posición para esa configuración.
-- Mostrar las anotaciones de LNDb en el visor del panel.
-- Reducción de falsos positivos y segmentación con nnU-Net en LNDb.
+- [ ] Reentrenar la ResNet29 con los falsos positivos del detector como negativos (en curso).
+- [ ] Probar el lector DICOM con estudios reales de tomógrafo, incluidos los comprimidos.
+- [ ] Mostrar las anotaciones de LNDb en el visor del panel.
+- [ ] Repetir el detector con la ventana del bundle (512x512x192) en una GPU de 16 GB o más, y
+  recalibrar el sesgo para esa configuración.
+- [ ] Entrenar un detector propio y probar un modelo fundacional para reducir falsos positivos.
+- [ ] Segmentación con nnU-Net en LNDb.
 
 ## Publicaciones de origen
 
