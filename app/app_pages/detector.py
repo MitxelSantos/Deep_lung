@@ -186,7 +186,7 @@ marks = panel.viewer_marks(det, nodules.get(uid, ([], [])), ignored.get(uid, ([]
 st.markdown(
     ":green[**◯ nódulo encontrado**] · :red[**◯ nódulo perdido**] · "
     ":orange[**▢ detección acertada**] · :violet[**▢ falso positivo**] · "
-    ":gray[**◯ hallazgo ignorado**]"
+    ":gray[**◯ hallazgo ignorado**] · :gray[**▢ detección sobre un ignorado**]"
 )
 count = pd.Series([m["kind"] + ":" + m["status"] for m in marks]).value_counts()
 
@@ -215,10 +215,11 @@ with st.expander("¿Qué significa cada marca?", icon=":material/help:"):
         "está de que ahí hay un nódulo). Solo se muestran los que superan el umbral.\n"
         "  - :orange[Naranja]: cae dentro de un nódulo anotado, es un **acierto**.\n"
         "  - :violet[Violeta]: no cae en ningún nódulo, es un **falso positivo**.\n"
-        "- **Gris: hallazgos ignorados.** Son marcas que el reto no cuenta ni a favor ni en "
-        "contra: nódulos de menos de 3 mm, nódulos que marcaron solo uno o dos radiólogos, o "
-        "lesiones que no son nódulos. Una detección que cae ahí no es acierto ni falso "
-        "positivo.\n\n"
+        "- **Gris: hallazgos ignorados.** El círculo gris es algo que anotaron los radiólogos "
+        "pero que el reto no cuenta: nódulos de menos de 3 mm, nódulos que marcaron solo uno o "
+        "dos radiólogos, o lesiones que no son nódulos. Un cuadrado gris es una detección que "
+        "cayó sobre uno de ellos: si ese hallazgo contara, sería un acierto; como no cuenta, "
+        "no suma ni resta.\n\n"
         "Una marca solo se dibuja en los cortes que atraviesa. Con el control de cortes puedes "
         "ver dónde empieza y termina."
     )
