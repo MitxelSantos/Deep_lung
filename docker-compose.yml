@@ -5,6 +5,8 @@
 #   docker compose run --rm pruebas                 # pruebas, sin datos ni GPU
 #   docker compose run --rm detector                # detector en el subconjunto 0, ventana local
 #   docker compose run --rm detector --roi 512 512 192 --out outputs/detector/monai_fold0_roi512
+#   docker compose run --rm entrenar_detector       # detector propio (GPU grande, 2027)
+#   docker compose run --rm entrenar_detector configs/detector_luna_lndb.yaml --reanudar
 #   docker compose up panel                         # panel en http://127.0.0.1:8501
 #   $env:PANEL_PUERTO = "8502"; docker compose up panel   # si el 8501 ya está ocupado
 #   docker compose up mlflow                        # corridas en http://127.0.0.1:5000
@@ -29,6 +31,24 @@ services:
       DEEPLUNG_DATOS: /datos
     entrypoint: ["python", "scripts/evaluar_detector.py", "--root", "/datos"]
     command: ["--fold", "0"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # Detector propio: primero remuestrea los estudios (deeplung.detection.cache, sigue donde
+  # quedó) y después entrena. Con --reanudar retoma desde el último punto de control.
+  entrenar_detector:
+    image: deeplung
+    volumes: *datos
+    environment:
+      DEEPLUNG_DATOS: /datos
+    shm_size: 8gb  # los trabajadores del DataLoader comparten memoria
+    entrypoint: ["sh", "-c", "python -m deeplung.detection.cache \"$$1\" --root /datos && python -m deeplung.detection.entrenar \"$$@\" --root /datos", "--"]
+    command: ["configs/detector_luna_lndb.yaml"]
     deploy:
       resources:
         reservations:

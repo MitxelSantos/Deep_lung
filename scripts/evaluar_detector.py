@@ -38,7 +38,7 @@ def by_series(rows, diameter_key="diameter_mm"):
     return out
 
 
-def run_detector(series, root, weights, out_csv, roi):
+def run_detector(series, root, weights, out_csv, roi, backbone="resnet50"):
     import torch
 
     from deeplung.data.volume import read_mhd
@@ -55,7 +55,7 @@ def run_detector(series, root, weights, out_csv, roi):
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.backends.cudnn.benchmark = False
-    detector = load_pretrained(weights, device, roi)
+    detector = load_pretrained(weights, device, roi, backbone)
     new = not out_csv.exists()
     times = out_csv.with_name("times.csv")
     with (
@@ -128,6 +128,9 @@ def main():
     parser.add_argument("--folds", type=Path, default=EXTERNAL / "luna16/official_folds.csv")
     parser.add_argument("--out", type=Path, default=Path("outputs/detector/monai_fold0"))
     parser.add_argument("--roi", type=int, nargs=3, default=[192, 192, 80])
+    parser.add_argument(
+        "--red", default="resnet50", help="red base de los pesos (resnet50 en el bundle)"
+    )
     parser.add_argument("--solo-evaluar", action="store_true")
     parser.add_argument(
         "--series",
@@ -155,11 +158,12 @@ def main():
         "subset": str(args.series) if args.series else None,
         "root": str(args.root.resolve()),
         "weights": str(args.weights),
+        "red": args.red,
     }
     (args.out / "config.json").write_text(json.dumps(run_info, indent=2), encoding="utf-8")
     if not args.solo_evaluar:
         with keep_awake():  # que Windows no se suspenda en corridas largas
-            run_detector(series, args.root / "LUNA/Data", args.weights, out_csv, args.roi)
+            run_detector(series, args.root / "LUNA/Data", args.weights, out_csv, args.roi, args.red)
     metrics = {
         "fold": args.fold[0] if len(args.fold) == 1 else args.fold,
         "roi": args.roi,

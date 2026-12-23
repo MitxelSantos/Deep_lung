@@ -259,6 +259,50 @@ de pacientes.
 
 </details>
 
+### Detector propio (listo para una GPU grande)
+
+El código para entrenar nuestro propio RetinaNet ya está listo, con la receta del bundle de MONAI.
+Entrena con LUNA16 y LNDb juntos, con la partición oficial por paciente, y deja preparada la
+entrada de los estudios del hospital para la fase 4. Falta correrlo en una GPU de 24 GB o más.
+
+| Grupo | LUNA16 | LNDb |
+|---|---|---|
+| Prueba | subconjunto 0 (el mismo con que se midió el modelo publicado) | fold oficial 0 |
+| Validación (elige el mejor modelo por CPM) | subconjunto 1 | fold oficial 1 |
+| Entrenamiento | subconjuntos 2 a 9 | folds oficiales 2 y 3 |
+
+- Cada estudio se remuestrea una sola vez a la rejilla del bundle, con la misma función que usa
+  la inferencia. Si se corta, sigue con los que faltan.
+- Cada época guarda un punto de control completo, incluidos los generadores aleatorios. Con
+  `--reanudar` se sigue donde quedó y el resultado es idéntico al de una corrida sin cortes (lo
+  comprueba una prueba). En una GPU alquilada eso evita pagar dos veces lo perdido.
+- `mejor.pt` tiene el formato de los pesos del bundle, así que `evaluar_detector.py --weights`
+  y `detectar_lndb.py --weights` lo miden igual que al modelo publicado.
+- La validación usa el CPM de LUNA16, no el mAP de COCO del bundle.
+
+<details>
+<summary>Comandos del detector propio</summary>
+
+```powershell
+# 1. Prueba de punta a punta en la GTX 1650: red pequeña, 4 estudios y 2 épocas
+python -m deeplung.detection.cache configs\detector_prueba.yaml --root "D:\ruta\a\los\datos"
+python -m deeplung.detection.entrenar configs\detector_prueba.yaml --root "D:\ruta\a\los\datos"
+
+# 2. Entrenamiento real (GPU de 24 GB o más), en el contenedor: remuestrea y entrena
+docker compose run --rm entrenar_detector
+# Si se corta, retomarlo desde el último punto de control
+docker compose run --rm entrenar_detector configs/detector_luna_lndb.yaml --reanudar
+
+# 3. Medir en la prueba, igual que el modelo publicado
+python scripts\evaluar_detector.py --root "D:\ruta\a\los\datos" --fold 0 `
+    --weights outputs\detector_entrenado\retinanet_luna_lndb\mejor.pt --roi 512 512 192 `
+    --out outputs\detector\propio_fold0
+```
+
+El remuestreo ocupa unos 150 MB por estudio (unos 170 GB para LUNA16 y LNDb completos).
+
+</details>
+
 ### Registro de corridas con MLflow
 
 Cada entrenamiento y cada corrida del detector se registran solos al terminar: parámetros,
@@ -326,6 +370,7 @@ configs/        configuraciones de entrenamiento y corrección del detector
 docs/           hallazgos de la tesis, estado del arte y reglas para datos clínicos
 scripts/        detector, calibración, LNDb, comparación con el script oficial y MLflow
 src/deeplung/   paquete: lectura de volúmenes y DICOM, cubos, modelos, métricas y panel
+  detection/    entrenamiento del detector propio: estudios, remuestreo, recortes y bucle
 tests/          pruebas con pytest, incluido el panel con AppTest
 ```
 
@@ -356,10 +401,12 @@ hospital. Ver [reglas para datos clínicos](docs/datos_clinicos.md).
 ## Pendiente
 
 - [ ] Reentrenar la ResNet29 con los falsos positivos del detector como negativos (en curso).
+- [ ] Entrenar el detector propio con LUNA16 y LNDb en una GPU de 24 GB o más (el código está
+  listo y probado) y, en la fase 4, afinarlo con estudios del hospital.
 - [ ] Probar el lector DICOM con estudios reales de tomógrafo, incluidos los comprimidos.
 - [ ] Repetir el detector con la ventana del bundle (512x512x192) en una GPU de 16 GB o más, y
   recalibrar el sesgo para esa configuración.
-- [ ] Entrenar un detector propio y probar un modelo fundacional para reducir falsos positivos.
+- [ ] Probar un modelo fundacional para reducir falsos positivos.
 - [ ] Segmentación con nnU-Net en LNDb.
 
 ## Publicaciones de origen

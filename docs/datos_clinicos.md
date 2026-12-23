@@ -41,6 +41,24 @@ evaluación con pacientes ocurren allí. El equipo del hospital necesitará una 
 **No controla** los UID ni el texto escrito sobre la imagen. Eso requiere el protocolo de
 anonimización y revisión humana.
 
+## Formato de las etiquetas para entrenar el detector
+
+El entrenamiento del detector propio (`deeplung.detection`) lee los estudios del hospital desde
+un CSV con una fila por nódulo. Un estudio sin nódulos lleva una fila con x, y, z vacíos.
+
+| Columna | Contenido |
+|---|---|
+| `estudio` | código interno del estudio anonimizado |
+| `paciente` | código interno del paciente, nunca el documento; separa por paciente |
+| `fold` | fold asignado por paciente; todos los estudios de un paciente van en el mismo |
+| `ruta` | carpeta DICOM anonimizada (o `.mhd`) dentro del equipo del hospital |
+| `x`, `y`, `z` | centro del nódulo en mm, coordenadas del paciente (LPS) del DICOM |
+| `diametro_mm` | diámetro confirmado por el radiólogo |
+
+En la configuración se agrega `hospital: {etiquetas: <csv>, aval: <referencia del acta>}`. Sin
+la referencia del aval, o fuera de un equipo con `DEEPLUNG_SITE=hospital`, el entrenamiento se
+niega a abrir el CSV. El código rechaza también un paciente con estudios en folds distintos.
+
 ## Pesos y resultados
 
 Un modelo ajustado con pacientes puede retener información de ellos. Sus pesos, predicciones e

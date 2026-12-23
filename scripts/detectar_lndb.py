@@ -27,6 +27,9 @@ def main():
     parser.add_argument("--weights", type=Path, default=EXTERNAL / "monai_retinanet/model.pt")
     parser.add_argument("--out", type=Path, default=Path("outputs/detector/monai_lndb"))
     parser.add_argument("--roi", type=int, nargs=3, default=[192, 192, 80])
+    parser.add_argument(
+        "--red", default="resnet50", help="red base de los pesos (resnet50 en el bundle)"
+    )
     args = parser.parse_args()
 
     data = args.root / "LNDB/Data"
@@ -38,10 +41,11 @@ def main():
         "series": len(series),
         "root": str(args.root.resolve()),
         "weights": str(args.weights),
+        "red": args.red,
     }
     (args.out / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
     with keep_awake():
-        run_detector(series, data, args.weights, args.out / "detections.csv", args.roi)
+        run_detector(series, data, args.weights, args.out / "detections.csv", args.roi, args.red)
     log_detector_run(args.out)
 
 

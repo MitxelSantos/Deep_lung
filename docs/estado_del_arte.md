@@ -45,6 +45,7 @@ ella existe [LUNA25](https://zenodo.org/records/14223624).
 | 3. Reducción de falsos positivos: ResNet 3D pequeña frente a un modelo fundacional congelado | La ResNet29 tal como está no ayuda; en curso el reentrenamiento con negativos difíciles |
 | 4. Segmentación con nnU-Net ResEnc en LNDb | Pendiente |
 | 5. Entrenar en LUNA16 y evaluar en LNDb, para medir la generalización a otro hospital | Hecho con el detector publicado (CPM 0,447 corregido); falta con un detector propio |
+| 6. Detector propio con LUNA16 y LNDb, y después afinado con el hospital | Código listo y probado (`deeplung.detection`); falta una GPU de 24 GB o más |
 
 Antes de usar pesos preentrenados hay que revisar su licencia y si vieron LUNA16, LIDC-IDRI o
 LNDb. De lo contrario, la prueba podría estar contaminada.

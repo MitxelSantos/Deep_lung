@@ -1,0 +1,31 @@
+# Detector propio: RetinaNet de MONAI con la receta del bundle, entrenado con LUNA16 y LNDb.
+# Pensado para una GPU de 24 GB o más (2027). En la GTX 1650 usar detector_prueba.yaml.
+#
+# Pasos (PowerShell o contenedor, en la carpeta del proyecto):
+#   python -m deeplung.detection.cache configs/detector_luna_lndb.yaml --root <datos>
+#   python -m deeplung.detection.entrenar configs/detector_luna_lndb.yaml --root <datos>
+#   (si se corta: el mismo comando con --reanudar)
+nombre: retinanet_luna_lndb
+cache: outputs/cache_detector     # ~150 MB por estudio, ~170 GB para los 1124
+conjuntos:
+  luna16: {}
+  lndb: {}
+  # Fase 4, solo con aval escrito y en un equipo del hospital (DEEPLUNG_SITE=hospital):
+  # hospital: {etiquetas: <csv anonimizado>, aval: <número del acta del comité>}
+particion:
+  # Prueba: el subconjunto 0 de LUNA16 (para comparar con el modelo publicado, CPM 0,915)
+  # y el fold 0 oficial de LNDb. Validación: el subconjunto 1 y el fold 1.
+  prueba: {luna16: [0], lndb: [0]}
+  validacion: {luna16: [1], lndb: [1]}
+red: resnet50
+recorte: [192, 192, 80]
+lote: 4
+epocas: 300
+tasa: 0.01
+calentamiento: 10
+paso_tasa: 160
+validar_cada: 5
+ventana_validacion: [512, 512, 192]
+amp: true
+semilla: 0
+trabajadores: 8

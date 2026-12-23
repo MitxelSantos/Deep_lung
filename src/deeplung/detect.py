@@ -89,8 +89,12 @@ def window_monai(hu: torch.Tensor, window=MONAI_WINDOW) -> torch.Tensor:
     return ((hu - low) / (high - low)).clamp_(0, 1)
 
 
-def build_monai_retinanet(device):
-    """RetinaNet con ResNet50 tal como lo arma el bundle (sin cargar pesos)."""
+def build_monai_retinanet(device, backbone: str = "resnet50"):
+    """RetinaNet tal como lo arma el bundle (sin cargar pesos).
+
+    ``backbone`` es resnet50 como el bundle; resnet10 sirve para probar el entrenamiento en
+    una GPU pequeña.
+    """
     from monai.apps.detection.networks.retinanet_detector import RetinaNetDetector
     from monai.apps.detection.networks.retinanet_network import (
         RetinaNet,
@@ -99,10 +103,10 @@ def build_monai_retinanet(device):
     from monai.apps.detection.utils.anchor_utils import AnchorGeneratorWithAnchorShape
     from monai.networks.nets import resnet
 
-    backbone = resnet.resnet50(
+    net = getattr(resnet, backbone)(
         spatial_dims=3, n_input_channels=1, conv1_t_stride=[2, 2, 1], conv1_t_size=[7, 7, 7]
     )
-    extractor = resnet_fpn_feature_extractor(backbone, 3, False, [1, 2], None)
+    extractor = resnet_fpn_feature_extractor(net, 3, False, [1, 2], None)
     network = RetinaNet(
         spatial_dims=3,
         num_classes=1,
@@ -126,9 +130,9 @@ def build_monai_retinanet(device):
     return detector
 
 
-def load_pretrained(weights, device, roi=(192, 192, 80)):
+def load_pretrained(weights, device, roi=(192, 192, 80), backbone: str = "resnet50"):
     """Detector listo para inferencia con los umbrales del bundle."""
-    detector = build_monai_retinanet(device)
+    detector = build_monai_retinanet(device, backbone)
     state = torch.load(weights, map_location=device, weights_only=True)
     detector.network.load_state_dict(state.get("model", state))
     detector.eval()

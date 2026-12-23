@@ -26,6 +26,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[2]
 STORE = ROOT / "outputs/mlflow"
 TRAINING, DETECTOR = "clasificacion-cubos", "detector-luna16"
+DETECTOR_TRAINING = "detector-entrenamiento"
 
 
 def _mlflow():
@@ -158,3 +159,32 @@ def log_detector_run(folder: str | Path) -> str | None:
         for name in ("config.json", "metrics.json", "nodulos_analisis.json", "perdidos.png")
     ]
     return _log(DETECTOR, folder, params, metrics, (), artifacts)
+
+
+def log_detector_training(folder: str | Path) -> str | None:
+    """Registra un entrenamiento de ``deeplung.detection.entrenar``."""
+    folder = Path(folder)
+    params = _flat("", _read(folder / "config.json"), {})
+    result = _read(folder / "metrics.json")
+    metrics = {}
+    best = result.get("mejor", {})
+    for key in ("cpm", "epoca", "estudios", "nodulos"):
+        if isinstance(best.get(key), int | float):
+            metrics[f"mejor/{key}"] = best[key]
+    for rate, sens in best.get("froc", {}).items():
+        metrics[f"mejor/sensibilidad_fp_{rate}"] = sens
+    for key, value in result.get("estudios", {}).items():
+        metrics[f"estudios/{key}"] = value
+    if "peak_gpu_mb" in result:
+        metrics["peak_gpu_mb"] = result["peak_gpu_mb"]
+    steps = []
+    history_file = folder / "history.csv"
+    if history_file.exists():
+        history = pd.read_csv(history_file)
+        for column in ("train_loss", "loss_cls", "loss_box", "lr", "val_cpm"):
+            if column in history:
+                for e, v in zip(history["epoch"], history[column], strict=True):
+                    if pd.notna(v):
+                        steps.append((column, v, e))
+    artifacts = [folder / n for n in ("config.json", "metrics.json", "particion.json")]
+    return _log(DETECTOR_TRAINING, folder, params, metrics, steps, artifacts)

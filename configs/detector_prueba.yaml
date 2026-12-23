@@ -1,0 +1,23 @@
+# Prueba de punta a punta en la GTX 1650 (4 GB, fp32): red pequeña, recortes pequeños y pocos
+# estudios. No sirve para medir nada; comprueba que el entrenamiento corre, guarda, valida y se
+# puede reanudar antes de pagar una GPU grande.
+nombre: retinanet_prueba
+cache: outputs/cache_detector
+conjuntos:
+  luna16: {}
+particion:
+  prueba: {luna16: [0]}
+  validacion: {luna16: [1]}
+red: resnet10
+recorte: [96, 96, 48]
+lote: 2
+epocas: 2
+pasos_por_epoca: 10
+max_entrenamiento: 4
+calentamiento: 1
+validar_cada: 1
+ventana_validacion: [192, 192, 80]
+max_validacion: 2
+amp: false
+semilla: 0
+trabajadores: 0
