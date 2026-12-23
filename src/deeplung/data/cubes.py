@@ -23,6 +23,16 @@ class CubeSet:
         return len(self.is_nodule)
 
 
+def patient_key(dataset: str, row: dict) -> str:
+    """Clave del paciente para la partición.
+
+    Un conjunto derivado (por ejemplo, negativos difíciles de LUNA16) declara en la columna
+    ``patient_dataset`` de qué conjunto son sus pacientes, para que un mismo paciente caiga
+    siempre en el mismo fold.
+    """
+    return f"{row.get('patient_dataset') or dataset}/{row['patient_id']}"
+
+
 def load_cubes(root: str | Path, datasets: Sequence[str], size: int) -> CubeSet:
     """Carga en memoria el centro de cada cubo, de ``size`` vóxeles por lado."""
     hu, labels, patients, sources = [], [], [], []
@@ -41,7 +51,7 @@ def load_cubes(root: str | Path, datasets: Sequence[str], size: int) -> CubeSet:
             for row in rows:
                 hu.append(np.array(stack[int(row["position"]), center, center, center]))
                 labels.append(row["is_nodule"] == "1")
-                patients.append(f"{dataset}/{row['patient_id']}")
+                patients.append(patient_key(dataset, row))
                 sources.append(dataset)
     return CubeSet(np.stack(hu), np.array(labels), np.array(patients), np.array(sources))
 

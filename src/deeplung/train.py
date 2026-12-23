@@ -23,7 +23,7 @@ import torch
 import yaml
 
 from deeplung.data.cubes import CubeSet, augment, center_crop, load_cubes
-from deeplung.data.privacy import PUBLIC, require_allowed
+from deeplung.data.privacy import policy_for, require_allowed
 from deeplung.data.splits import assert_disjoint, patient_folds
 from deeplung.evaluate import auc_interval, roc_auc, sensitivity_specificity
 from deeplung.models import build_model
@@ -59,9 +59,7 @@ def load_config(path: str | Path) -> Config:
     if config.jitter and not config.augment:
         raise ValueError("jitter solo se aplica con augment: true")
     for dataset in config.datasets:
-        if dataset not in PUBLIC:
-            raise ValueError(f"{dataset}: conjunto no registrado como público")
-        require_allowed(PUBLIC[dataset])
+        require_allowed(policy_for(dataset))
     return config
 
 

@@ -37,6 +37,15 @@ class DataPolicy:
 
 
 PUBLIC = {name: DataPolicy(name, is_clinical=False) for name in ("luna16", "lndb")}
+# Conjuntos de cubos sacados de otro: heredan su política.
+DERIVED = {"luna16_dificiles": "luna16"}
+
+
+def policy_for(dataset: str) -> DataPolicy:
+    source = DERIVED.get(dataset, dataset)
+    if source not in PUBLIC:
+        raise ValueError(f"{dataset}: conjunto no registrado como público")
+    return PUBLIC[source]
 
 
 def require_allowed(policy: DataPolicy) -> None:

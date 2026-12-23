@@ -35,7 +35,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from calibrar_desplazamiento import apply, fit  # noqa: E402
 from evaluar_detector import evaluate as evaluate_luna  # noqa: E402
 
-from deeplung import panel  # noqa: E402
+from deeplung import analysis, panel  # noqa: E402
+from deeplung.data.cubes import patient_key as cube_patient_key  # noqa: E402
 from deeplung.data.splits import patient_folds  # noqa: E402
 from deeplung.data.volume import read_mhd  # noqa: E402
 from deeplung.models import build_model  # noqa: E402
@@ -43,6 +44,7 @@ from deeplung.progress import make_progress  # noqa: E402
 from deeplung.tracking import log_detector_run  # noqa: E402
 
 WEIGHTS = (0.0, 0.25, 0.5, 0.75, 1.0)
+DEFAULT_CLF = "resnet29_patient_aug"
 
 
 def patient_key(seriesuid: str) -> str:
@@ -55,7 +57,7 @@ def classifier_folds(config: dict) -> dict[str, int]:
     for dataset in config["datasets"]:
         with open(Path(config["cubes"]) / dataset / "index.csv", newline="", encoding="utf-8") as f:
             for row in csv.DictReader(f):
-                key = f"{dataset}/{row['patient_id']}"
+                key = cube_patient_key(dataset, row)
                 counts[key] += row["is_nodule"] == "1"
     return patient_folds(counts, config["n_folds"], config["seed"])
 
@@ -112,6 +114,15 @@ def classify(detections: pd.DataFrame, root: Path, clf_run: Path, cache: Path) -
     return pd.Series(out)
 
 
+def cache_name(clf_run: Path) -> str:
+    """Los puntajes guardados dependen del clasificador: uno por cada uno."""
+    return "resnet29.csv" if clf_run.name == DEFAULT_CLF else f"puntajes_{clf_run.name}.csv"
+
+
+def suffix(clf_run: Path) -> str:
+    return "_resnet29" if clf_run.name == DEFAULT_CLF else f"_{clf_run.name}"
+
+
 def combine(detections: pd.DataFrame, p_resnet, w: float) -> pd.DataFrame:
     out = detections.copy()
     p_det = out["probability"].clip(1e-6, 1)
@@ -136,13 +147,25 @@ def main():
         "--clasificador", type=Path, default=Path("outputs/runs/resnet29_patient_aug")
     )
     parser.add_argument("--peso", type=float, help="Usar este w en vez de elegirlo")
+    parser.add_argument(
+        "--correccion-fija",
+        action="store_true",
+        help="corregir la corrida de calibración con configs/correccion_monai.json en vez de "
+        "ajustarla sobre ella misma (para elegir w en estudios que no se usaron al corregir)",
+    )
     args = parser.parse_args()
 
     # 1. Elegir w en la calibración (LUNA16, subconjuntos 1 a 9)
     luna_nodules, _ = panel.load_annotations()
     calib = panel.load_detector_run(args.calibracion.name, args.calibracion.parent)
-    calib_det = apply(calib.detections, fit(calib, luna_nodules)).reset_index(drop=True)
-    calib_p = classify(calib_det, args.root, args.clasificador, args.calibracion / "resnet29.csv")
+    if args.correccion_fija:
+        correction = analysis.load_correction()
+        calib_det = analysis.apply_correction(calib.detections, correction)
+    else:
+        calib_det = apply(calib.detections, fit(calib, luna_nodules))
+    calib_det = calib_det.reset_index(drop=True)
+    cache = cache_name(args.clasificador)
+    calib_p = classify(calib_det, args.root, args.clasificador, args.calibracion / cache)
     tmp = args.calibracion / "_resnet29_tmp.csv"
     choice = {}
     for w in WEIGHTS:
@@ -154,8 +177,8 @@ def main():
     # 2. Aplicarlo a la corrida objetivo
     run = panel.load_detector_run(args.run.name, args.run.parent)
     det = run.detections.reset_index(drop=True)
-    p = classify(det, args.root, args.clasificador, args.run / "resnet29.csv")
-    out = args.run.with_name(args.run.name + "_resnet29")
+    p = classify(det, args.root, args.clasificador, args.run / cache)
+    out = args.run.with_name(args.run.name + suffix(args.clasificador))
     out.mkdir(parents=True, exist_ok=True)
     filtered = combine(det, p, w)
     filtered.to_csv(out / "detections.csv", index=False)
@@ -165,6 +188,8 @@ def main():
     filtro = {
         "clasificador": args.clasificador.name,
         "peso": w,
+        "elegido_en": args.calibracion.name,
+        "correccion_fija": args.correccion_fija,
         "cpm_calibracion_por_peso": {str(k): v for k, v in choice.items()},
     }
     config = {**run.config, "filtro_resnet29": filtro, "filtrada_de": args.run.name}

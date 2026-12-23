@@ -1,0 +1,10 @@
+# Igual que resnet29_patient_aug, más los negativos difíciles del detector
+# (scripts/negativos_dificiles.py). Sus pacientes conservan el fold de LUNA16.
+name: resnet29_dificiles
+model: resnet29
+cubes: outputs/cubes48
+datasets: [luna16, lndb, luna16_dificiles]
+split: patient
+size: 24
+augment: true
+jitter: 2
