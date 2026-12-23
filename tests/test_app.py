@@ -109,7 +109,7 @@ def metrics(at: AppTest) -> dict[str, str]:
 
 
 def test_detector_page_without_runs(outputs):
-    at = run_app()
+    at = run_app("app_pages/detector.py")
     assert at.info[0].value.startswith("Corre scripts")
     assert not at.metric
 
@@ -117,7 +117,7 @@ def test_detector_page_without_runs(outputs):
 def test_detector_run_in_progress(outputs, tmp_path):
     write_study(tmp_path / "datos")
     write_detector_run(outputs, tmp_path / "datos", finished=False)
-    at = run_app()
+    at = run_app("app_pages/detector.py")
 
     shown = metrics(at)
     assert shown["Estudios"] == "1 de 2"
@@ -140,7 +140,7 @@ def test_detector_run_in_progress(outputs, tmp_path):
 def test_threshold_hides_detections(outputs, tmp_path):
     write_study(tmp_path / "datos")
     write_detector_run(outputs, tmp_path / "datos", finished=False)
-    at = run_app()
+    at = run_app("app_pages/detector.py")
     at.slider(key="viewer_threshold").set_value(0.99).run()
     assert not at.exception
     summary = next(c.value for c in at.caption if c.value.startswith("Con puntaje desde"))
@@ -150,7 +150,7 @@ def test_threshold_hides_detections(outputs, tmp_path):
 def test_finished_run_shows_final_cpm(outputs, tmp_path):
     write_study(tmp_path / "datos")
     write_detector_run(outputs, tmp_path / "datos", finished=True)
-    at = run_app()
+    at = run_app("app_pages/detector.py")
     cpm = next(m for m in at.metric if m.label == "CPM")
     assert cpm.value == "0.800"
     assert "0.700 a 0.900" in cpm.help
@@ -159,7 +159,7 @@ def test_finished_run_shows_final_cpm(outputs, tmp_path):
 
 def test_missing_study_shows_error(outputs, tmp_path):
     write_detector_run(outputs, tmp_path / "sin_datos", finished=False)
-    at = run_app()
+    at = run_app("app_pages/detector.py")
     assert at.error and at.error[0].value.startswith("No encuentro")
 
 
@@ -221,7 +221,7 @@ def test_analyze_page_rejects_a_wrong_path(outputs, tmp_path):
 def test_slice_buttons_and_playback(outputs, tmp_path):
     write_study(tmp_path / "datos")
     write_detector_run(outputs, tmp_path / "datos", finished=True)
-    at = run_app()
+    at = run_app("app_pages/detector.py")
     nxt = next(b for b in at.button if b.key.endswith("_next"))
     nxt.click().run()
     nxt = next(b for b in at.button if b.key.endswith("_next"))
@@ -268,3 +268,21 @@ def test_analyze_page_with_a_dicom_folder(outputs, tmp_path, monkeypatch):
     at.text_input(key="analyze_path").set_value(str(tmp_path / "con_nombre")).run()
     assert "PatientName" in at.error[0].value and "Perez" not in at.error[0].value
     assert not any(b.key == "analyze_go" for b in at.button)
+
+
+def test_go_to_options_with_the_same_text_can_all_be_picked(outputs, tmp_path):
+    """Dos marcas con el mismo texto no deben confundirse en «Ir a»."""
+    write_study(tmp_path / "datos")
+    write_detector_run(outputs, tmp_path / "datos", finished=True)
+    csv = outputs / "detector/prueba/detections.csv"
+    csv.write_text(csv.read_text() + f"{UID},50,10,20,5,5,5,0.7\n")  # mismo puntaje que otra
+    at = run_app("app_pages/detector.py")
+    options = at.pills[0].options
+    assert len(set(options)) == len(options) == 4
+    at.pills[0].set_value(2).run()
+    assert at.pills[0].value == 2
+
+
+def test_first_tab_is_analyze(outputs):
+    at = run_app()
+    assert "No es un dispositivo médico" in at.warning[0].value

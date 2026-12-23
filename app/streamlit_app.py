@@ -10,22 +10,23 @@ st.set_page_config(page_title="deep-lung", page_icon=":material/pulmonology:", l
 
 page = st.navigation(
     [
-        st.Page(
-            "app_pages/detector.py",
-            title="Detector en vivo",
-            icon=":material/radar:",
-            help=(
-                "Avance del detector sobre un subconjunto de LUNA16: estudios hechos, FROC "
-                "parcial y un visor de cortes con nódulos anotados y detecciones."
-            ),
-        ),
+        # Primero el uso del panel; después el seguimiento del trabajo
         st.Page(
             "app_pages/analizar.py",
             title="Analizar estudio",
             icon=":material/biotech:",
             help=(
-                "Corre el detector sobre un estudio nuevo (.mhd y .raw) en este equipo y "
-                "muestra los candidatos. Solo para investigación."
+                "Corre el detector sobre un estudio nuevo (.mhd o carpeta DICOM) en este "
+                "equipo y muestra los candidatos. Solo para investigación."
+            ),
+        ),
+        st.Page(
+            "app_pages/detector.py",
+            title="Evaluación del detector",
+            icon=":material/radar:",
+            help=(
+                "Avance y resultado del detector sobre LUNA16 o LNDb: estudios hechos, FROC, "
+                "sensibilidad por tamaño y un visor con nódulos anotados y detecciones."
             ),
         ),
         st.Page(

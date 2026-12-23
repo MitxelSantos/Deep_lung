@@ -237,10 +237,11 @@ if not targets:
 choice = st.pills(
     "Ir a",
     range(len(targets)),
-    format_func=lambda i: label(targets[i]),
+    # Numeradas: Streamlit distingue las opciones por su texto, y dos marcas pueden decir lo mismo
+    format_func=lambda i: f"{i + 1} · {label(targets[i])}",
     default=0,
     required=True,
-    key=f"viewer_target_{uid}",
+    key=f"viewer_target_{uid}_{threshold}",  # otro umbral, otra lista: se vuelve a la primera
 )
 target = targets[choice]
 path = Path(root) / "LUNA/Data" / f"{uid}.mhd"
