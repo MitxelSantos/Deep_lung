@@ -19,7 +19,7 @@ services:
   pruebas:
     build: .
     image: deeplung
-    command: pytest -q
+    command: pytest -q -p no:cacheprovider  # la imagen es de solo lectura para el usuario
 
   detector:
     image: deeplung

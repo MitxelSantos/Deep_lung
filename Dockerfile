@@ -48,4 +48,4 @@ RUN mkdir -p outputs data && chown deeplung:deeplung outputs data
 USER deeplung
 
 # Por defecto corre las pruebas, que no necesitan datos
-CMD ["pytest", "-q"]
+CMD ["pytest", "-q", "-p", "no:cacheprovider"]
