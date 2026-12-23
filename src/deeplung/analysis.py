@@ -6,6 +6,7 @@ no se guarda: lo que se sube se copia a memoria y su carpeta temporal se borra e
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -18,8 +19,10 @@ import pandas as pd
 
 from deeplung.data.volume import Volume, read_mhd, read_mhd_header
 
-CORRECTION = Path("configs/correccion_monai.json")
-WEIGHTS = Path("data/external/monai_retinanet/model.pt")
+# Relativas a la carpeta del proyecto, no a la carpeta desde donde se corre
+ROOT = Path(__file__).resolve().parents[2]
+CORRECTION = ROOT / "configs/correccion_monai.json"
+WEIGHTS = ROOT / "data/external/monai_retinanet/model.pt"
 LPS_TO_RAS = np.array([-1.0, -1.0, 1.0])
 COLUMNS = ["coordX", "coordY", "coordZ", "sizeX", "sizeY", "sizeZ", "probability"]
 COLOR = "#38bdf8"
@@ -42,6 +45,17 @@ def apply_correction(detections: pd.DataFrame, model: dict) -> pd.DataFrame:
             out[f"coord{axis.upper()}"] - shift_ras * LPS_TO_RAS[i]
         ).round(3)
     return out
+
+
+def upload_digest(files) -> str:
+    """Identifica una subida. Nombre y tamaño no bastan: dos exportaciones del mismo tomógrafo
+    pueden repetirlos. Se suma el identificador de la subida y el inicio de cada archivo (la
+    cabecera DICOM, con sus UID), sin recorrer cientos de MB en cada recarga de la página."""
+    digest = hashlib.sha256()
+    for f in sorted(files, key=lambda f: f.name):
+        digest.update(f"{f.name}:{f.size}:{getattr(f, 'file_id', '')}".encode())
+        digest.update(f.getbuffer()[:65536])
+    return digest.hexdigest()
 
 
 def volume_from_uploads(files) -> Volume:
@@ -128,6 +142,28 @@ def detector_busy(runs) -> str | None:
     now = time.time()
     for run in runs:
         if not run.finished and run.last_update and now - run.last_update < 600:
+            return run.name
+    return None
+
+
+def training_busy(outputs: Path | None = None) -> str | None:
+    """Nombre de un entrenamiento en curso (ResNet o detector propio), o None.
+
+    En curso: su history.csv cambió hace menos de 10 minutos y aún no tiene metrics.json.
+    """
+    if outputs is None:
+        from deeplung import panel  # se lee al llamar, para que las pruebas lo puedan cambiar
+
+        outputs = panel.RUNS.parent
+    now = time.time()
+    patterns = ("runs/*/fold*/history.csv", "detector_entrenado/*/history.csv")
+    for history in (h for pattern in patterns for h in outputs.glob(pattern)):
+        run = (
+            history.parent
+            if history.parent.parent.name == "detector_entrenado"
+            else (history.parent.parent)
+        )
+        if not (run / "metrics.json").exists() and now - history.stat().st_mtime < 600:
             return run.name
     return None
 

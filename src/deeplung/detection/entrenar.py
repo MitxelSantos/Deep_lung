@@ -67,6 +67,9 @@ class Config:
     pasos_por_epoca: int | None = None  # None: un paso por estudio de entrenamiento
     amp: bool = False  # la GTX 1650 solo va bien en fp32; en una A100 conviene True
     semilla: int = 0
+    # True: mismos resultados en cada corrida. False: cuDNN elige los algoritmos más rápidos
+    # (suele acelerar las convoluciones 3D), a cambio de pequeñas diferencias entre corridas.
+    determinista: bool = True
     trabajadores: int = 0
     inicializar_desde: str | None = None  # pesos previos para afinar (p. ej., con el hospital)
 
@@ -82,11 +85,14 @@ def load_config(path: Path) -> Config:
 def used_studies(config: Config, root: Path) -> dict:
     """Partición y estudios que usa esta configuración (con los límites de prueba aplicados)."""
     groups = split(load_studies(root, config.conjuntos), config.particion)
-    train = sorted(groups["entrenamiento"], key=lambda s: (not s.nodules, s.id))
+
+    def with_nodules_first(studies):
+        return sorted(studies, key=lambda s: (not s.nodules, s.id))
+
     return {
         **groups,
-        "entrenamiento": train[: config.max_entrenamiento],
-        "validacion": groups["validacion"][: config.max_validacion],
+        "entrenamiento": with_nodules_first(groups["entrenamiento"])[: config.max_entrenamiento],
+        "validacion": with_nodules_first(groups["validacion"])[: config.max_validacion],
     }
 
 
@@ -174,9 +180,28 @@ def validate(detector, metas, cache: Path, device, amp: bool) -> dict:
     }
 
 
+def check_same_run(out: Path, config: Config, partition: dict) -> None:
+    """Al reanudar, la configuración y la partición deben ser las del punto de control.
+
+    Solo se permite cambiar el número de épocas (para alargar un entrenamiento).
+    """
+    saved = json.loads((out / "config.json").read_text(encoding="utf-8"))
+    saved.pop("environment", None)
+    now = json.loads(json.dumps(asdict(config)))
+    changed = sorted(
+        k for k in saved.keys() | now.keys() if k != "epocas" and saved.get(k) != now.get(k)
+    )
+    if changed:
+        raise SystemExit(f"La configuración cambió desde el punto de control: {changed}")
+    old = json.loads((out / "particion.json").read_text(encoding="utf-8"))
+    if old != partition:
+        raise SystemExit("La partición cambió desde el punto de control")
+
+
 def write_history(path: Path, history: list[dict]) -> None:
     tmp = path.with_suffix(".tmp")
-    columns = sorted({k for h in history for k in h}, key=list(history[-1]).index)
+    # En orden de aparición: val_cpm solo existe en las épocas con validación
+    columns = list(dict.fromkeys(k for h in history for k in h))
     with open(tmp, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, columns)
         writer.writeheader()
@@ -202,29 +227,35 @@ def set_rng_state(state: dict) -> None:
     random.setstate(state["python"])
 
 
-def seed_everything(seed: int) -> None:
+def seed_everything(seed: int, deterministic: bool = True) -> None:
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
-    torch.backends.cudnn.benchmark = False
+    torch.backends.cudnn.benchmark = not deterministic
     # Algunas operaciones 3D de CUDA no tienen versión determinista: se avisa y se sigue.
-    torch.use_deterministic_algorithms(True, warn_only=True)
+    torch.use_deterministic_algorithms(deterministic, warn_only=True)
 
 
 def train(config: Config, root: Path, out_root: Path, resume: bool = False, progress=True) -> dict:
     out = out_root / config.nombre
     last = out / "ultimo.pt"
-    if out.exists() and not resume:
-        raise SystemExit(f"{out} ya existe; usa --reanudar o cambia el nombre")
+    # Una carpeta sin ultimo.pt es de una corrida que falló antes de su primera época: se reusa
+    if last.exists() and not resume:
+        raise SystemExit(f"{out} ya tiene un entrenamiento; usa --reanudar o cambia el nombre")
     if resume and not last.exists():
-        raise SystemExit(f"No hay punto de control en {out}")
-    seed_everything(config.semilla)
+        raise SystemExit(f"No hay punto de control en {out}; córrelo sin --reanudar")
+    seed_everything(config.semilla, config.determinista)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     cache = Path(config.cache)
 
     groups = used_studies(config, root)
     train_metas = load_metas(cache, groups["entrenamiento"])
     val_metas = load_metas(cache, groups["validacion"])
+    if val_metas and not any(m["boxes"] for m in val_metas):
+        raise SystemExit("La validación no tiene nódulos: el CPM no se puede calcular")
+    partition = {k: [s.id for s in v] for k, v in groups.items()}
+    if resume:
+        check_same_run(out, config, partition)
     out.mkdir(parents=True, exist_ok=True)
     environment = {
         "torch": torch.__version__,
@@ -233,9 +264,7 @@ def train(config: Config, root: Path, out_root: Path, resume: bool = False, prog
     (out / "config.json").write_text(
         json.dumps({**asdict(config), "environment": environment}, indent=2), encoding="utf-8"
     )
-    (out / "particion.json").write_text(
-        json.dumps({k: [s.id for s in v] for k, v in groups.items()}, indent=1), encoding="utf-8"
-    )
+    (out / "particion.json").write_text(json.dumps(partition, indent=1), encoding="utf-8")
 
     detector = build_detector(config, device)
     optimizer = torch.optim.SGD(
@@ -282,6 +311,7 @@ def train(config: Config, root: Path, out_root: Path, resume: bool = False, prog
                     generator=generator,
                 ),
                 num_workers=config.trabajadores,
+                pin_memory=device.type == "cuda",  # copia a la GPU sin bloquear
                 collate_fn=first,
             )
             detector.train()
@@ -289,9 +319,13 @@ def train(config: Config, root: Path, out_root: Path, resume: bool = False, prog
             if bar:
                 bar.reset(step_task, total=steps, description=f"  época {epoch + 1}")
             for n, crops in enumerate(loader, 1):
-                images = [c["image"].to(device) for c in crops]
+                images = [c["image"].to(device, non_blocking=True) for c in crops]
                 targets = [
-                    {"box": c["box"].to(device), "label": c["label"].to(device)} for c in crops
+                    {
+                        "box": c["box"].to(device, non_blocking=True),
+                        "label": c["label"].to(device, non_blocking=True),
+                    }
+                    for c in crops
                 ]
                 with torch.autocast(device.type, enabled=config.amp):
                     losses = detector(images, targets)

@@ -46,3 +46,29 @@ def test_training_run_is_logged_once(tmp_path, monkeypatch):
     assert [(m.step, m.value) for m in history] == [(1, 0.8), (2, 0.85)]
     # Los artefactos quedan junto a la base de prueba, no en outputs/ del proyecto
     assert (tmp_path / "store/artifacts").exists()
+
+
+def test_detector_training_is_logged_with_its_curve(tmp_path, monkeypatch):
+    mlflow = pytest.importorskip("mlflow")
+    db = tmp_path / "store/mlflow.db"
+    db.parent.mkdir()
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{db.as_posix()}")
+    monkeypatch.delenv("DEEPLUNG_MLFLOW", raising=False)
+    run = tmp_path / "retinanet"
+    run.mkdir()
+    (run / "config.json").write_text(json.dumps({"red": "resnet50", "recorte": [192, 192, 80]}))
+    best = {"cpm": 0.8, "epoca": 2, "estudios": 3, "nodulos": 4, "froc": {"0.125": 0.5}}
+    (run / "metrics.json").write_text(
+        json.dumps({"mejor": best, "estudios": {"entrenamiento": 5}, "epocas": 3})
+    )
+    (run / "history.csv").write_text(
+        "epoch,train_loss,loss_cls,loss_box,lr,seconds,val_cpm\n"
+        "1,2.0,1.5,0.5,0.01,10,\n2,1.5,1.0,0.5,0.01,10,0.8\n3,1.2,0.8,0.4,0.01,10,\n"
+    )
+    run_id = tracking.log_detector_training(run)
+    data = mlflow.get_run(run_id).data
+    assert data.metrics["mejor/cpm"] == 0.8
+    assert data.metrics["estudios/entrenamiento"] == 5
+    assert data.params["red"] == "resnet50"
+    history = mlflow.tracking.MlflowClient().get_metric_history(run_id, "val_cpm")
+    assert [(m.step, m.value) for m in history] == [(2, 0.8)]  # solo las épocas validadas

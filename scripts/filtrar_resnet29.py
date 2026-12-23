@@ -78,9 +78,16 @@ def scan_path(root: Path, seriesuid: str) -> Path:
 @torch.no_grad()
 def classify(detections: pd.DataFrame, root: Path, clf_run: Path, cache: Path) -> pd.Series:
     """Probabilidad de nódulo de la ResNet29 para cada detección (fuera de fold)."""
+    xyz_all = detections[["coordX", "coordY", "coordZ"]].to_numpy(dtype=float)
     if cache.exists():
         cached = pd.read_csv(cache)
-        if len(cached) == len(detections):
+        # Solo sirve si los cubos se tomaron en las mismas posiciones (otra corrección las mueve)
+        same = (
+            {"coordX", "coordY", "coordZ"} <= set(cached.columns)
+            and len(cached) == len(detections)
+            and np.allclose(cached[["coordX", "coordY", "coordZ"]].to_numpy(), xyz_all, atol=1e-3)
+        )
+        if same:
             return cached["resnet29"]
     config = json.loads((clf_run / "config.json").read_text(encoding="utf-8"))
     folds = classifier_folds(config)
@@ -110,7 +117,9 @@ def classify(detections: pd.DataFrame, root: Path, clf_run: Path, cache: Path) -
             prob = torch.stack([torch.sigmoid(m(x)[:, 0]) for m in chosen]).mean(0)
             out[rows] = prob.cpu().numpy()
             progress.update(task, advance=1, info=uid[-12:])
-    pd.DataFrame({"resnet29": out}).to_csv(cache, index=False)
+    table = pd.DataFrame(xyz_all, columns=["coordX", "coordY", "coordZ"]).round(3)
+    table["resnet29"] = out
+    table.to_csv(cache, index=False)
     return pd.Series(out)
 
 

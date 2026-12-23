@@ -98,3 +98,32 @@ class TrainTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_summary_accepts_a_dataset_with_only_negatives(tmp_path):
+    """Los negativos difíciles solo tienen negativos: el resumen no debe fallar por eso."""
+    import json
+
+    import pandas as pd
+
+    from deeplung.train import summarize_folder
+
+    rows = []
+    for i in range(40):
+        rows.append([f"luna16/p{i}", "luna16", (i // 2) % 4, i % 2, 0.9 if i % 2 else 0.1])
+    for i in range(10):
+        rows.append([f"luna16/p{i}", "luna16_dificiles", i % 4, 0, 0.7 if i < 3 else 0.2])
+    pd.DataFrame(rows, columns=["patient", "dataset", "fold", "is_nodule", "score"]).to_csv(
+        tmp_path / "predictions.csv", index=False
+    )
+    result = summarize_folder(tmp_path)
+    hard = result["by_dataset"]["luna16_dificiles"]
+    assert hard == {
+        "n": 10,
+        "nodules": 0,
+        "accuracy": 0.7,
+        "specificity": 0.7,
+        "mean_score": hard["mean_score"],
+    }
+    assert result["by_dataset"]["luna16"]["auc"] == 1.0
+    assert json.loads((tmp_path / "metrics.json").read_text())["all"]["n"] == 50

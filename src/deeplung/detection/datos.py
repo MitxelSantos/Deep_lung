@@ -25,7 +25,7 @@ from deeplung import panel
 from deeplung.data.privacy import PUBLIC, DataPolicy, require_allowed
 from deeplung.data.splits import assert_disjoint, load_lndb_folds
 
-LUNA_FOLDS = Path("data/external/luna16/official_folds.csv")
+LUNA_FOLDS = panel.ROOT / "data/external/luna16/official_folds.csv"
 HOSPITAL_COLUMNS = ("estudio", "paciente", "fold", "ruta", "x", "y", "z", "diametro_mm")
 
 
@@ -49,6 +49,11 @@ def luna16(root: Path, folds_csv: Path = LUNA_FOLDS) -> list[Study]:
     nodules, ignored = panel.load_annotations()
     with open(folds_csv, newline="", encoding="utf-8") as f:
         folds = {r["patient_id"]: int(r["fold"]) for r in csv.DictReader(f)}
+    data = root / "LUNA" / "Data"
+    missing = {uid for uid in folds if not (data / f"{uid}.mhd").exists()}
+    if missing:
+        # Por ejemplo, en una máquina con solo algunos subconjuntos descargados
+        print(f"Aviso: faltan {len(missing)} de {len(folds)} estudios de LUNA16 en {data}")
     return [
         Study(
             uid,
@@ -60,6 +65,7 @@ def luna16(root: Path, folds_csv: Path = LUNA_FOLDS) -> list[Study]:
             _pairs(ignored, uid),
         )
         for uid, fold in sorted(folds.items())
+        if uid not in missing
     ]
 
 
@@ -96,6 +102,14 @@ def hospital(labels_csv: Path, approval_ref: str | None) -> list[Study]:
         if missing:
             raise ValueError(f"Faltan columnas en el CSV del hospital: {sorted(missing)}")
         for r in reader:
+            known = studies.get(r["estudio"])
+            if known is not None and (
+                known.patient != f"hospital/{r['paciente']}"
+                or known.fold != int(r["fold"])
+                or known.image != Path(r["ruta"])
+            ):
+                # Un error de digitación aquí escondería una fuga entre folds
+                raise ValueError(f"El estudio {r['estudio']} tiene filas con datos distintos")
             study = studies.setdefault(
                 r["estudio"],
                 Study(

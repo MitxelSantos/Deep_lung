@@ -38,17 +38,41 @@ def by_series(rows, diameter_key="diameter_mm"):
     return out
 
 
+def finished_series(out_csv: Path) -> set[str]:
+    """Estudios terminados, según done.txt, y limpieza de los que quedaron a medias.
+
+    Un estudio se anota en done.txt después de escribir todas sus detecciones. Si el proceso se
+    cortó en medio, el CSV puede tener parte de sus filas (o una última línea cortada): esas
+    filas se quitan para que el estudio se repita completo.
+    """
+    done_file = out_csv.with_name("done.txt")
+    if not done_file.exists():
+        # Corridas antiguas sin done.txt: cuenta lo que haya en el CSV
+        return {r["seriesuid"] for r in read_csv(out_csv)} if out_csv.exists() else set()
+    done = set(done_file.read_text().split())
+    if out_csv.exists():
+        with open(out_csv, newline="", encoding="utf-8") as f:
+            rows = list(csv.reader(f))
+        keep = [r for r in rows[1:] if len(r) == len(FIELDS) and r[0] in done]
+        if len(keep) != len(rows) - 1:
+            tmp = out_csv.with_suffix(".tmp")
+            with open(tmp, "w", newline="", encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow(FIELDS)
+                writer.writerows(keep)
+            tmp.replace(out_csv)
+            print(f"Se quitaron {len(rows) - 1 - len(keep)} filas de estudios sin terminar")
+    return done
+
+
 def run_detector(series, root, weights, out_csv, roi, backbone="resnet50"):
     import torch
 
     from deeplung.data.volume import read_mhd
     from deeplung.detect import detect, load_pretrained
 
-    done = {r["seriesuid"] for r in read_csv(out_csv)} if out_csv.exists() else set()
-    # Un estudio sin detecciones queda anotado en done.txt para no repetirlo
+    done = finished_series(out_csv)
     done_file = out_csv.with_name("done.txt")
-    if done_file.exists():
-        done |= set(done_file.read_text().split())
     pending = [s for s in series if s not in done]
     if not pending:
         return

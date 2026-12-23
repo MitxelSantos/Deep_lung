@@ -1,6 +1,5 @@
 """Analizar un estudio nuevo: detector de MONAI con la corrección de posición, en este equipo."""
 
-import hashlib
 from pathlib import Path
 
 import streamlit as st
@@ -30,13 +29,6 @@ source = st.segmented_control(
 )
 
 
-def digest_of(files) -> str:
-    digest = hashlib.sha256()
-    for f in sorted(files, key=lambda f: f.name):
-        digest.update(f"{f.name}:{f.size}".encode())
-    return digest.hexdigest()
-
-
 def series_for(key: str, find):
     """Series DICOM de la fuente, buscadas una sola vez por fuente."""
     cache = st.session_state.get("analyze_series")
@@ -57,7 +49,7 @@ if source == "Subir .mhd y .raw":
         help="Formato MetaImage sin comprimir, como LUNA16 y LNDb.",
     )
     if files:
-        study_id = digest_of(files)
+        study_id = analysis.upload_digest(files)
 
         def load():
             return analysis.volume_from_uploads(files)
@@ -69,7 +61,7 @@ elif source == "Subir carpeta DICOM":
         help="Un archivo por corte. Si la carpeta tiene varias series, eliges cuál analizar.",
     )
     if files:
-        study_id = digest_of(files)
+        study_id = analysis.upload_digest(files)
         series_list = series_for(study_id, lambda: dicom.find_series(files))
 else:
     path = (
@@ -119,13 +111,14 @@ if series_list is not None:
 
 
 busy = analysis.detector_busy([panel.load_detector_run(n) for n in panel.list_detector_runs()])
+busy = busy or analysis.training_busy()
 confirm = True
 if busy:
     st.info(
-        f"La corrida **{busy}** está usando el detector. Analizar ahora puede quedarse sin "
+        f"La corrida **{busy}** está usando la GPU. Analizar ahora puede quedarse sin "
         "memoria de GPU o RAM y tumbar las dos.",
         icon=":material/memory:",
-        title="El detector está ocupado",
+        title="La GPU está ocupada",
     )
     confirm = st.checkbox("Analizar de todas formas", key="analyze_anyway")
 

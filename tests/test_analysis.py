@@ -87,3 +87,36 @@ def test_marks_are_numbered_candidates():
     marks = analysis.detection_marks(DETECTIONS)
     assert [m["text"] for m in marks] == ["1: 0.90", "2: 0.60"]
     assert {m["status"] for m in marks} == {"candidato"}
+
+
+def test_uploads_with_same_names_and_sizes_are_told_apart():
+    """Dos exportaciones con los mismos nombres y tamaños no deben confundirse en el panel."""
+    from streamlit.runtime.uploaded_file_manager import UploadedFile, UploadedFileRec
+
+    from deeplung.analysis import upload_digest as digest_of
+
+    def upload(file_id, data):
+        return UploadedFile(
+            UploadedFileRec(file_id, "IM-0001-0001.dcm", "application/dicom", data), None
+        )
+
+    a = [upload("1", b"paciente A" + bytes(100))]
+    b = [upload("2", b"paciente B" + bytes(100))]
+    assert digest_of(a) != digest_of(b)
+    assert digest_of(a) == digest_of([upload("1", b"paciente A" + bytes(100))])
+
+
+def test_a_running_training_counts_as_busy(tmp_path):
+    from deeplung.analysis import training_busy
+
+    assert training_busy(tmp_path) is None
+    fold = tmp_path / "runs/resnet29_x/fold2"
+    fold.mkdir(parents=True)
+    (fold / "history.csv").write_text("epoch\n1\n")
+    assert training_busy(tmp_path) == "resnet29_x"
+    (tmp_path / "runs/resnet29_x/metrics.json").write_text("{}")  # terminó
+    assert training_busy(tmp_path) is None
+    det = tmp_path / "detector_entrenado/retinanet_y"
+    det.mkdir(parents=True)
+    (det / "history.csv").write_text("epoch\n1\n")
+    assert training_busy(tmp_path) == "retinanet_y"

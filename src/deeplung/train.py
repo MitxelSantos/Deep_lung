@@ -27,7 +27,7 @@ from deeplung.data.privacy import policy_for, require_allowed
 from deeplung.data.splits import assert_disjoint, patient_folds
 from deeplung.evaluate import auc_interval, roc_auc, sensitivity_specificity
 from deeplung.models import build_model
-from deeplung.progress import console, make_progress
+from deeplung.progress import console, keep_awake, make_progress
 from deeplung.tracking import log_training_run
 
 
@@ -211,11 +211,33 @@ def train_fold(
 
 def summarize(cubes: CubeSet, folds, scores: np.ndarray) -> dict:
     """Métricas sobre las predicciones de prueba de todos los folds, con umbral 0,5."""
+    return summarize_arrays(cubes.is_nodule, cubes.datasets, cubes.patients, folds, scores)
+
+
+def summarize_arrays(is_nodule, datasets, patients, folds, scores) -> dict:
+    """Como ``summarize``, a partir de arreglos (por ejemplo, leídos de predictions.csv).
+
+    Un conjunto con una sola clase (los negativos difíciles solo tienen negativos) no tiene AUC
+    ni sensibilidad: se informa su especificidad, o su sensibilidad si solo tiene nódulos.
+    """
+    is_nodule = np.asarray(is_nodule, dtype=bool)
+    datasets, patients = np.asarray(datasets), np.asarray(patients)
+    folds, scores = np.asarray(folds), np.asarray(scores, dtype=float)
 
     def metrics(mask) -> dict:
-        y, s = cubes.is_nodule[mask], scores[mask]
+        y, s = is_nodule[mask], scores[mask]
+        if y.all() or not y.any():
+            hits = (s >= 0.5) == y
+            key = "sensitivity" if y.all() else "specificity"
+            return {
+                "n": int(mask.sum()),
+                "nodules": int(y.sum()),
+                "accuracy": float(hits.mean()),
+                key: float(hits.mean()),
+                "mean_score": float(s.mean()),
+            }
         sensitivity, specificity = sensitivity_specificity(y, s, 0.5)
-        low, high = auc_interval(y, s, cubes.patients[mask])
+        low, high = auc_interval(y, s, patients[mask])
         return {
             "n": int(mask.sum()),
             "nodules": int(y.sum()),
@@ -226,19 +248,27 @@ def summarize(cubes: CubeSet, folds, scores: np.ndarray) -> dict:
             "specificity": specificity,
         }
 
-    everything = np.ones(len(cubes), dtype=bool)
+    everything = np.ones(len(is_nodule), dtype=bool)
     in_other_fold = [
-        len(set(cubes.patients[folds == k]) & set(cubes.patients[folds != k]))
-        for k in np.unique(folds)
+        len(set(patients[folds == k]) & set(patients[folds != k])) for k in np.unique(folds)
     ]
     return {
         "all": metrics(everything),
-        "by_dataset": {str(d): metrics(cubes.datasets == d) for d in np.unique(cubes.datasets)},
-        "fold_auc": [
-            roc_auc(cubes.is_nodule[folds == k], scores[folds == k]) for k in np.unique(folds)
-        ],
+        "by_dataset": {str(d): metrics(datasets == d) for d in np.unique(datasets)},
+        "fold_auc": [roc_auc(is_nodule[folds == k], scores[folds == k]) for k in np.unique(folds)],
         "patients_shared_between_folds": sum(in_other_fold),
     }
+
+
+def summarize_folder(folder: Path) -> dict:
+    """Rehace metrics.json desde predictions.csv (por ejemplo, si el resumen falló al final)."""
+    import pandas as pd
+
+    p = pd.read_csv(folder / "predictions.csv")
+    result = summarize_arrays(p["is_nodule"], p["dataset"], p["patient"], p["fold"], p["score"])
+    (folder / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    log_training_run(folder)
+    return result
 
 
 def run(config: Config, out_root: Path, show_progress: bool = True) -> dict:
@@ -262,10 +292,11 @@ def run(config: Config, out_root: Path, show_progress: bool = True) -> dict:
     if progress is not None:
         progress.start()
     try:
-        for fold in range(config.n_folds):
-            scores[folds == fold] = train_fold(
-                cubes, folds, fold, config, device, out / f"fold{fold}", progress
-            )
+        with keep_awake():  # que Windows no se suspenda en un entrenamiento largo
+            for fold in range(config.n_folds):
+                scores[folds == fold] = train_fold(
+                    cubes, folds, fold, config, device, out / f"fold{fold}", progress
+                )
     finally:
         if progress is not None:
             progress.stop()
@@ -293,10 +324,18 @@ def run(config: Config, out_root: Path, show_progress: bool = True) -> dict:
 
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="Entrena un clasificador de cubos")
-    parser.add_argument("config", type=Path)
+    parser.add_argument("config", type=Path, nargs="?")
     parser.add_argument("--out", type=Path, default=Path("outputs/runs"))
+    parser.add_argument(
+        "--resumen", type=Path, help="solo rehacer metrics.json de esta corrida terminada"
+    )
     args = parser.parse_args(argv)
-    print(json.dumps(run(load_config(args.config), args.out), indent=2))
+    if args.resumen:
+        print(json.dumps(summarize_folder(args.resumen), indent=2))
+    elif args.config:
+        print(json.dumps(run(load_config(args.config), args.out), indent=2))
+    else:
+        parser.error("falta la configuración (o --resumen)")
 
 
 if __name__ == "__main__":

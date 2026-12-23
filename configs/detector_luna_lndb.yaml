@@ -28,4 +28,6 @@ validar_cada: 5
 ventana_validacion: [512, 512, 192]
 amp: true
 semilla: 0
+# true para resultados idénticos entre corridas; false suele ser más rápido en la GPU grande
+determinista: true
 trabajadores: 8

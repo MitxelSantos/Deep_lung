@@ -152,3 +152,59 @@ def test_trains_validates_and_resumes_identically(tmp_path, monkeypatch):
         tmp_path / "out/cortado/mejor.pt", torch.device("cpu"), (64, 64, 32), "resnet10"
     )
     assert detector.network.training is False
+
+
+def test_validating_every_few_epochs_and_guarding_resumes(tmp_path, monkeypatch):
+    import torch
+
+    studies = synthetic_cache(tmp_path / "cache", 3)
+    monkeypatch.setattr(entrenar, "load_studies", lambda root, sources: studies)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    base = {
+        "nombre": "cada2",
+        "cache": str(tmp_path / "cache"),
+        "conjuntos": {"luna16": {}},
+        "particion": {"prueba": {}, "validacion": {"luna16": [1]}},
+        "red": "resnet10",
+        "recorte": (32, 32, 16),
+        "lote": 1,
+        "pasos_por_epoca": 1,
+        "calentamiento": 1,
+        "validar_cada": 2,
+        "ventana_validacion": (64, 64, 32),
+    }
+    out = tmp_path / "out"
+    # Una carpeta sin ultimo.pt (falló antes de la primera época) no impide empezar
+    (out / "cada2").mkdir(parents=True)
+    entrenar.train(entrenar.Config(epocas=3, **base), tmp_path, out, progress=False)
+    history = pd.read_csv(out / "cada2/history.csv")
+    assert history["val_cpm"].notna().tolist() == [False, True, True]  # épocas 2 y 3 (última)
+
+    # Reanudar con otra configuración se rechaza; alargar las épocas sí se permite
+    changed = entrenar.Config(epocas=4, **{**base, "lote": 2})
+    with pytest.raises(SystemExit, match="lote"):
+        entrenar.train(changed, tmp_path, out, resume=True, progress=False)
+    entrenar.train(entrenar.Config(epocas=4, **base), tmp_path, out, resume=True, progress=False)
+    assert len(pd.read_csv(out / "cada2/history.csv")) == 4
+
+    # Una validación sin nódulos se detecta antes de entrenar, no al final de la época
+    empty = synthetic_cache(tmp_path / "vacio", 2)
+    meta = json.loads((tmp_path / "vacio/s0.json").read_text())
+    (tmp_path / "vacio/s0.json").write_text(json.dumps({**meta, "boxes": [], "nodules": []}))
+    monkeypatch.setattr(entrenar, "load_studies", lambda root, sources: empty)
+    no_nodules = entrenar.Config(**{**base, "nombre": "vacio", "cache": str(tmp_path / "vacio")})
+    with pytest.raises(SystemExit, match="no tiene nódulos"):
+        entrenar.train(no_nodules, tmp_path, out, progress=False)
+
+
+def test_hospital_rows_of_one_study_must_agree(tmp_path, monkeypatch):
+    labels = tmp_path / "etiquetas.csv"
+    labels.write_text(
+        "estudio,paciente,fold,ruta,x,y,z,diametro_mm\n"
+        "e1,H001,0,/anonimizados/e1,10,20,30,6\n"
+        "e1,H002,1,/anonimizados/e1,40,20,30,5\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("DEEPLUNG_SITE", "hospital")
+    with pytest.raises(ValueError, match="datos distintos"):
+        hospital(labels, "Acta 12 de 2027")

@@ -62,13 +62,16 @@ def hard_negatives(detections: pd.DataFrame, nodules: dict, ignored: dict) -> pd
 
 
 def test_subset_series() -> set[str]:
-    """Estudios del subconjunto 0 (prueba): nunca deben entrar al entrenamiento."""
-    folds = Path("data/external/luna16/official_folds.csv")
-    local = Path("outputs/detector/monai_fold0/done.txt")
-    out = set()
-    if folds.exists():
-        with open(folds, newline="", encoding="utf-8") as f:
-            out |= {r["patient_id"] for r in csv.DictReader(f) if r["fold"] == "0"}
+    """Estudios del subconjunto 0 (prueba): nunca deben entrar al entrenamiento.
+
+    Sin la lista de folds oficiales no hay cómo comprobarlo, así que el script se detiene.
+    """
+    folds = panel.ROOT / "data/external/luna16/official_folds.csv"
+    local = panel.ROOT / "outputs/detector/monai_fold0/done.txt"
+    if not folds.exists():
+        raise SystemExit(f"Falta {folds}: sin ella no se puede excluir el subconjunto 0")
+    with open(folds, newline="", encoding="utf-8") as f:
+        out = {r["patient_id"] for r in csv.DictReader(f) if r["fold"] == "0"}
     if local.exists():
         out |= set(local.read_text().split())
     return out
@@ -89,7 +92,10 @@ def main():
     if forbidden:
         raise SystemExit(f"{len(forbidden)} estudios de la corrida son del subconjunto 0")
 
-    detections = analysis.apply_correction(run.detections, analysis.load_correction())
+    correction = analysis.load_correction()
+    if correction is None:
+        raise SystemExit(f"Falta {analysis.CORRECTION}")
+    detections = analysis.apply_correction(run.detections, correction)
     detections = detections[detections.seriesuid.isin(run.done)]
     nodules, ignored = panel.load_annotations()
     negatives = hard_negatives(detections, nodules, ignored)
