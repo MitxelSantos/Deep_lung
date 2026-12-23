@@ -2,6 +2,8 @@
 [server]
 address = "127.0.0.1"
 headless = true
+# Lo subido se guarda en RAM; para estudios grandes, mejor la ruta en este equipo
+maxUploadSize = 600
 
 [browser]
 gatherUsageStats = false

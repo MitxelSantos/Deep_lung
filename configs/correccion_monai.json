@@ -1,0 +1,17 @@
+{
+  "descripcion": "Corrección del sesgo de posición del RetinaNet publicado de MONAI (lung_nodule_ct_detection), en mm RAS: desplazamiento = pendiente * tamaño de caja + constante. Se resta a cada detección. Ver docs/estado_del_arte.md.",
+  "medida_en": "LUNA16, 30 estudios de los subconjuntos 1 a 9 (semilla 0), ventana 192x192x80",
+  "pares": 50,
+  "x": {
+    "pendiente": 0.15264,
+    "constante": 0.42686
+  },
+  "y": {
+    "pendiente": 0.17915,
+    "constante": 0.451824
+  },
+  "z": {
+    "pendiente": 0.025243,
+    "constante": 1.141446
+  }
+}

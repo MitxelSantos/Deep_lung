@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import pytest
 
 pytest.importorskip("streamlit")
@@ -173,3 +174,45 @@ def test_training_page(outputs):
     table = at.dataframe[-1].value
     assert table.loc[0, "corrida"] == "clasificador"
     assert table.loc[0, "AUC LNDb"] == pytest.approx(0.8)
+
+
+def test_analyze_page_with_local_path(outputs, tmp_path, monkeypatch):
+    """La página de análisis lee el estudio, corre el detector (simulado) y lo muestra."""
+    from deeplung import analysis
+
+    write_study(tmp_path / "datos")
+    found = pd.DataFrame(
+        [[32.0, 32.0, 20.0, 6.0, 6.0, 6.0, 0.95], [10.0, 50.0, 20.0, 5.0, 5.0, 5.0, 0.3]],
+        columns=analysis.COLUMNS,
+    )
+    calls = []
+
+    def fake_detection(volume):
+        calls.append(volume.array.shape)
+        return found, 12.0
+
+    monkeypatch.setattr(analysis, "run_detection", fake_detection)
+    at = run_app("app_pages/analizar.py")
+    assert "No es un dispositivo médico" in at.warning[0].value
+    assert not at.button  # sin estudio no hay nada que analizar
+
+    at.text_input(key="analyze_path").set_value(str(tmp_path / f"datos/LUNA/Data/{UID}.mhd")).run()
+    at.button(key="analyze_go").click().run()
+    assert not at.exception, at.exception
+    assert calls == [(40, 64, 64)]
+    assert metrics(at)["Detecciones mostradas"] == "1 de 2"  # umbral 0,5
+    assert len(at.image) == 2
+
+    at.slider(key="analyze_threshold").set_value(0.2).run()
+    assert metrics(at)["Detecciones mostradas"] == "2 de 2"
+    at.toggle(key="analyze_corrected").set_value(False).run()
+    assert at.dataframe[0].value["x (mm)"].tolist() == [32.0, 10.0]
+    assert len(calls) == 1  # cambiar controles no vuelve a correr el detector
+
+
+def test_analyze_page_rejects_a_wrong_path(outputs, tmp_path):
+    at = run_app("app_pages/analizar.py")
+    at.text_input(key="analyze_path").set_value(str(tmp_path / "no_existe.mhd")).run()
+    at.button(key="analyze_go").click().run()
+    assert not at.exception
+    assert "No existe" in at.error[0].value

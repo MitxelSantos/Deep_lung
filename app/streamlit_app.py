@@ -20,6 +20,15 @@ page = st.navigation(
             ),
         ),
         st.Page(
+            "app_pages/analizar.py",
+            title="Analizar estudio",
+            icon=":material/biotech:",
+            help=(
+                "Corre el detector sobre un estudio nuevo (.mhd y .raw) en este equipo y "
+                "muestra los candidatos. Solo para investigación."
+            ),
+        ),
+        st.Page(
             "app_pages/entrenamiento.py",
             title="Entrenamiento",
             icon=":material/model_training:",

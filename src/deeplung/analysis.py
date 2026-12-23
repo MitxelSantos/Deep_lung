@@ -1,0 +1,131 @@
+"""Análisis de un estudio nuevo con el detector, para la página «Analizar estudio» del panel.
+
+Es software de investigación: no es un dispositivo médico. El estudio se lee en este equipo y
+no se guarda: lo que se sube se copia a memoria y su carpeta temporal se borra enseguida.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from deeplung.data.volume import Volume, read_mhd, read_mhd_header
+
+CORRECTION = Path("configs/correccion_monai.json")
+WEIGHTS = Path("data/external/monai_retinanet/model.pt")
+LPS_TO_RAS = np.array([-1.0, -1.0, 1.0])
+COLUMNS = ["coordX", "coordY", "coordZ", "sizeX", "sizeY", "sizeZ", "probability"]
+COLOR = "#38bdf8"
+
+
+def load_correction(path: Path | None = None) -> dict | None:
+    path = CORRECTION if path is None else path
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def apply_correction(detections: pd.DataFrame, model: dict) -> pd.DataFrame:
+    """Resta el sesgo de posición (RAS) a centros en LPS, según el tamaño de cada caja."""
+    out = detections.copy()
+    for i, axis in enumerate("xyz"):
+        size = out[f"size{axis.upper()}"]
+        shift_ras = model[axis]["pendiente"] * size + model[axis]["constante"]
+        out[f"coord{axis.upper()}"] = (
+            out[f"coord{axis.upper()}"] - shift_ras * LPS_TO_RAS[i]
+        ).round(3)
+    return out
+
+
+def volume_from_uploads(files) -> Volume:
+    """Volumen en memoria a partir de un .mhd y su .raw subidos.
+
+    ``files`` son objetos con ``name`` y ``getvalue()`` (los de ``st.file_uploader``). Los
+    archivos pasan por una carpeta temporal que se borra antes de volver.
+    """
+    by_name = {Path(f.name).name: f for f in files}
+    headers = [n for n in by_name if n.lower().endswith(".mhd")]
+    if len(headers) != 1:
+        raise ValueError("Sube exactamente un archivo .mhd junto con su .raw")
+    folder = Path(tempfile.mkdtemp(prefix="deeplung_"))
+    try:
+        mhd = folder / headers[0]
+        mhd.write_bytes(by_name[headers[0]].getvalue())
+        data_file = read_mhd_header(mhd).get("ElementDataFile", "")
+        # Solo un nombre de archivo, nunca una ruta: el .mhd no decide qué se lee del disco
+        if not data_file or Path(data_file).name != data_file or data_file not in by_name:
+            raise ValueError(f"El .mhd pide «{data_file}»: súbelo junto con el .mhd")
+        (folder / data_file).write_bytes(by_name[data_file].getvalue())
+        volume = read_mhd(mhd)
+        return Volume(np.array(volume.array), volume.origin, volume.spacing, volume.direction)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def volume_from_path(path: str | Path) -> Volume:
+    path = Path(path).expanduser()
+    if path.suffix.lower() != ".mhd":
+        raise ValueError("Indica la ruta de un archivo .mhd (con su .raw en la misma carpeta)")
+    if not path.exists():
+        raise FileNotFoundError(f"No existe {path}")
+    return read_mhd(path)
+
+
+def run_detection(volume: Volume, weights: Path | None = None, roi=(192, 192, 80)):
+    """Detecciones del RetinaNet de MONAI (centros LPS en mm) y segundos que tardó."""
+    import torch
+
+    from deeplung.detect import detect, load_pretrained
+
+    weights = WEIGHTS if weights is None else weights
+    if not Path(weights).exists():
+        raise FileNotFoundError(f"Faltan los pesos del detector en {weights}")
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    start = time.perf_counter()
+    detector = load_pretrained(weights, device, roi)
+    try:
+        centers, sizes, scores = detect(detector, volume, device)
+    finally:
+        # Se suelta la GPU al terminar: el panel puede quedar abierto mucho tiempo
+        del detector
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+    table = pd.DataFrame(
+        np.column_stack([np.round(centers, 3), np.round(sizes, 2), scores]).reshape(-1, 7),
+        columns=COLUMNS,
+    )
+    return table.sort_values("probability", ascending=False, ignore_index=True), (
+        time.perf_counter() - start
+    )
+
+
+def detection_marks(detections: pd.DataFrame) -> list[dict]:
+    """Marcas del visor: sin anotaciones no hay aciertos ni falsos positivos, solo candidatos."""
+    return [
+        {
+            "xyz": [r.coordX, r.coordY, r.coordZ],
+            "diameter": float(np.mean([r.sizeX, r.sizeY])),
+            "color": COLOR,
+            "text": f"{i + 1}: {r.probability:.2f}",
+            "kind": "detección",
+            "status": "candidato",
+            "shape": "square",
+            "below": True,
+        }
+        for i, r in enumerate(detections.itertuples())
+    ]
+
+
+def detector_busy(runs) -> str | None:
+    """Nombre de una corrida del detector en curso (actualizada hace menos de 10 minutos)."""
+    now = time.time()
+    for run in runs:
+        if not run.finished and run.last_update and now - run.last_update < 600:
+            return run.name
+    return None

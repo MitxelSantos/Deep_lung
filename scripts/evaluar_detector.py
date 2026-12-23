@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from deeplung.evaluate import CPM_FP_RATES, cpm_interval, froc, match_scan
-from deeplung.progress import make_progress, peak_ram_gb
+from deeplung.progress import keep_awake, make_progress, peak_ram_gb
 from deeplung.tracking import log_detector_run
 
 EXTERNAL = Path("data/external")
@@ -158,7 +158,8 @@ def main():
     }
     (args.out / "config.json").write_text(json.dumps(run_info, indent=2), encoding="utf-8")
     if not args.solo_evaluar:
-        run_detector(series, args.root / "LUNA/Data", args.weights, out_csv, args.roi)
+        with keep_awake():  # que Windows no se suspenda en corridas largas
+            run_detector(series, args.root / "LUNA/Data", args.weights, out_csv, args.roi)
     metrics = {
         "fold": args.fold[0] if len(args.fold) == 1 else args.fold,
         "roi": args.roi,
