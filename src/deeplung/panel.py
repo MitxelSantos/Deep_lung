@@ -198,6 +198,34 @@ def load_annotations(folder: Path | None = None):
     return _by_series(folder / "annotations.csv"), _by_series(folder / "annotations_excluded.csv")
 
 
+def diameter_from_volume(volume):
+    """Diámetro (mm) de la esfera con ese volumen (mm³); -1 si no hay volumen."""
+    v = np.asarray(volume, dtype=float)
+    d = np.cbrt(6 * np.clip(v, 0, None) / np.pi)
+    return np.where(np.isfinite(v) & (v > 0), d, -1.0)
+
+
+def load_lndb(csv: Path, min_agreement: int = 1):
+    """Nódulos de referencia e ignorados de LNDb por estudio, con la regla de LUNA16.
+
+    Referencia: «nódulo» con diámetro (de la esfera de igual volumen) de 3 mm o más y
+    acuerdo de al menos ``min_agreement`` lectores. Lo demás se ignora.
+    """
+    table = pd.read_csv(csv)
+    table["seriesuid"] = table["LNDbID"].map(lambda i: f"LNDb-{int(i):04d}")
+    table["diameter"] = diameter_from_volume(table["Volume"])
+    reference = (
+        (table["Nodule"] == 1) & (table["diameter"] >= 3) & (table["AgrLevel"] >= min_agreement)
+    )
+    out = []
+    for subset in (table[reference], table[~reference]):
+        groups = {}
+        for uid, g in subset.groupby("seriesuid"):
+            groups[uid] = (g[["x", "y", "z"]].to_numpy().tolist(), g["diameter"].tolist())
+        out.append(groups)
+    return out[0], out[1]
+
+
 def scan_table(run: DetectorRun, nodules, ignored) -> tuple[pd.DataFrame, list]:
     """Resumen por estudio terminado y los emparejamientos para el FROC."""
     groups = dict(tuple(run.detections.groupby("seriesuid")))

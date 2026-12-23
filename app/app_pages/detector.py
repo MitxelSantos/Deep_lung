@@ -9,8 +9,19 @@ from deeplung.data.volume import read_mhd
 
 
 @st.cache_data(show_spinner=False)
-def annotations():
+def annotations(dataset: str | None = None, root: str | None = None):
+    """Las de LUNA16, o las de LNDb si la corrida es de LNDb."""
+    if dataset == "lndb" and root:
+        csv = Path(root) / "LNDB/trainset_csv/trainNodules_gt.csv"
+        if csv.exists():
+            return panel.load_lndb(csv)
     return panel.load_annotations()
+
+
+def run_annotations(run):
+    # En Docker los datos están en /datos; DEEPLUNG_DATOS manda sobre la ruta de la corrida
+    root = os.environ.get("DEEPLUNG_DATOS") or run.config.get("root")
+    return annotations(run.config.get("dataset"), root)
 
 
 @st.cache_resource(max_entries=4, show_spinner="Abriendo el estudio...")
@@ -40,7 +51,7 @@ st.caption("Corrida terminada." if already_finished else "Se actualiza sola cada
 @st.fragment(run_every=None if already_finished else "10s")
 def live():
     run = panel.load_detector_run(name)
-    nodules, ignored = annotations()
+    nodules, ignored = run_annotations(run)
     table, results = panel.scan_table(run, nodules, ignored)
     st.session_state.detector_done = run.done
 
@@ -161,7 +172,7 @@ if not done:
     st.stop()
 
 run = head if already_finished else panel.load_detector_run(name)
-nodules, ignored = annotations()
+nodules, ignored = run_annotations(run)
 # En Docker los datos están en /datos; DEEPLUNG_DATOS manda sobre la ruta guardada en la corrida
 root = os.environ.get("DEEPLUNG_DATOS") or run.config.get("root")
 if not root:
@@ -206,7 +217,9 @@ with st.expander("¿Qué significa cada marca?", icon=":material/help:"):
     st.markdown(
         "- **Círculos: lo que anotaron los radiólogos.** En LUNA16, cuatro radiólogos revisaron "
         "cada estudio. Un nódulo de 3 mm o más que marcaron al menos tres de ellos es la "
-        "*verdad de referencia*. El círculo tiene el diámetro anotado.\n"
+        "*verdad de referencia*. En LNDb leyeron de uno a tres radiólogos y la referencia son "
+        "los nódulos de 3 mm o más, con el diámetro de la esfera de igual volumen. El círculo "
+        "tiene el diámetro anotado.\n"
         "  - :green[Verde]: alguna detección mostrada cae dentro de su radio, así que el "
         "detector lo **encontró**.\n"
         "  - :red[Rojo]: ninguna detección mostrada cae dentro; el detector lo **perdió** con "
@@ -244,7 +257,8 @@ choice = st.pills(
     key=f"viewer_target_{uid}_{threshold}",  # otro umbral, otra lista: se vuelve a la primera
 )
 target = targets[choice]
-path = Path(root) / "LUNA/Data" / f"{uid}.mhd"
+folder = "LNDB/Data" if run.config.get("dataset") == "lndb" else "LUNA/Data"
+path = Path(root) / folder / f"{uid}.mhd"
 if not path.exists():
     st.error(f"No encuentro {path}", title="Falta el estudio")
     st.stop()

@@ -286,3 +286,34 @@ def test_go_to_options_with_the_same_text_can_all_be_picked(outputs, tmp_path):
 def test_first_tab_is_analyze(outputs):
     at = run_app()
     assert "No es un dispositivo médico" in at.warning[0].value
+
+
+def test_lndb_run_uses_lndb_annotations_and_images(outputs, tmp_path):
+    """Una corrida de LNDb se evalúa con las anotaciones de LNDb y abre sus imágenes."""
+    import math
+
+    root = tmp_path / "datos"
+    write_study(root)
+    (root / "LNDB/Data").mkdir(parents=True)
+    for ext in ("mhd", "raw"):
+        source = (root / f"LUNA/Data/{UID}.{ext}").read_bytes()
+        if ext == "mhd":
+            source = source.replace(UID.encode(), b"LNDb-0001")
+        (root / f"LNDB/Data/LNDb-0001.{ext}").write_bytes(source)
+    (root / "LNDB/trainset_csv").mkdir(parents=True)
+    volume = math.pi / 6 * 6**3
+    (root / "LNDB/trainset_csv/trainNodules_gt.csv").write_text(
+        "LNDbID,RadID,RadFindingID,FindingID,x,y,z,AgrLevel,Nodule,Volume,Text\n"
+        f"1,1,1,1,32,32,20,1,1,{volume},5\n"
+    )
+    run = outputs / "detector/lndb"
+    run.mkdir(parents=True)
+    config = {"dataset": "lndb", "roi": [192, 192, 80], "series": 1, "root": str(root)}
+    (run / "config.json").write_text(json.dumps(config))
+    (run / "done.txt").write_text("LNDb-0001\n")
+    (run / "detections.csv").write_text(
+        "seriesuid,coordX,coordY,coordZ,sizeX,sizeY,sizeZ,probability\nLNDb-0001,32.5,32,20,6,6,6,0.9\n"
+    )
+    at = run_app("app_pages/detector.py")
+    assert metrics(at)["Nódulos encontrados"] == "1 de 1"
+    assert len(at.image) == 2

@@ -38,33 +38,10 @@ from comparar_desplazamiento import offsets, summary  # noqa: E402
 
 from deeplung import panel  # noqa: E402
 from deeplung.evaluate import CPM_FP_RATES, cpm_interval, froc, match_scan  # noqa: E402
+from deeplung.panel import diameter_from_volume, load_lndb  # noqa: E402, F401
 from deeplung.tracking import log_detector_run  # noqa: E402
 
 SIZE_BINS = [(3, 6), (6, 10), (10, 20), (20, 100)]
-
-
-def diameter_from_volume(volume):
-    """Diámetro (mm) de la esfera con ese volumen (mm³); -1 si no hay volumen."""
-    v = np.asarray(volume, dtype=float)
-    d = np.cbrt(6 * np.clip(v, 0, None) / np.pi)
-    return np.where(np.isfinite(v) & (v > 0), d, -1.0)
-
-
-def load_lndb(csv: Path, min_agreement: int = 1):
-    """Nódulos de referencia e ignorados por estudio, como los de LUNA16."""
-    table = pd.read_csv(csv)
-    table["seriesuid"] = table["LNDbID"].map(lambda i: f"LNDb-{int(i):04d}")
-    table["diameter"] = diameter_from_volume(table["Volume"])
-    reference = (
-        (table["Nodule"] == 1) & (table["diameter"] >= 3) & (table["AgrLevel"] >= min_agreement)
-    )
-    out = []
-    for subset in (table[reference], table[~reference]):
-        groups = {}
-        for uid, g in subset.groupby("seriesuid"):
-            groups[uid] = (g[["x", "y", "z"]].to_numpy().tolist(), g["diameter"].tolist())
-        out.append(groups)
-    return out[0], out[1]
 
 
 def evaluate(detections: pd.DataFrame, series, nodules, ignored) -> dict:

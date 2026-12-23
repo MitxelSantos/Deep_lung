@@ -132,12 +132,23 @@ Un panel de Streamlit lee `outputs/` y se actualiza solo. Tiene tres páginas:
 El visor tiene ventana de pulmón o mediastino, botones de corte anterior y siguiente y un
 botón para reproducir los cortes.
 
-![Panel del detector: métricas, FROC, sensibilidad por tamaño y tabla por estudio](docs/img/panel_detector.png)
+![Visor del panel: corte axial con un nódulo de 6 mm encontrado por una detección de 0,98, acercamiento de 50 mm y controles de corte y reproducción](docs/img/panel_visor.png)
+
+*Visor de la evaluación en LUNA16: el círculo verde es el nódulo anotado por los radiólogos, el
+cuadrado naranja la detección que lo encontró (puntaje 0,98) y el círculo gris un hallazgo que el
+reto ignora.*
 
 <details>
-<summary>Panel de entrenamiento</summary>
+<summary>Analizar estudio</summary>
 
-![Panel de entrenamiento: curvas de pérdida y AUC por fold y resultado de prueba](docs/img/panel_entrenamiento.png)
+![Página Analizar estudio: aviso de uso en investigación y carga por ruta, carpeta DICOM o archivos .mhd](docs/img/panel_analizar.png)
+
+</details>
+
+<details>
+<summary>Entrenamiento</summary>
+
+![Página de entrenamiento: curvas de pérdida y AUC por fold, resultado de prueba y comparación de corridas](docs/img/panel_entrenamiento_curvas.png)
 
 </details>
 
@@ -346,7 +357,6 @@ hospital. Ver [reglas para datos clínicos](docs/datos_clinicos.md).
 
 - [ ] Reentrenar la ResNet29 con los falsos positivos del detector como negativos (en curso).
 - [ ] Probar el lector DICOM con estudios reales de tomógrafo, incluidos los comprimidos.
-- [ ] Mostrar las anotaciones de LNDb en el visor del panel.
 - [ ] Repetir el detector con la ventana del bundle (512x512x192) en una GPU de 16 GB o más, y
   recalibrar el sesgo para esa configuración.
 - [ ] Entrenar un detector propio y probar un modelo fundacional para reducir falsos positivos.
