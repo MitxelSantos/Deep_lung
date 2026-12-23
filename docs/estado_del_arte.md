@@ -184,3 +184,30 @@ cercana a LUNA16, que pide 3 de 4.
 - Para comparar con el reto LNDb haría falta su métrica oficial y su conjunto de prueba, que
   no son públicos. Lo que esta prueba sí muestra es que la corrección se traslada a otro
   hospital y que el punto débil son los nódulos pequeños de un solo lector.
+
+### La ResNet29 de la fase 1 como filtro de falsos positivos
+
+`scripts/filtrar_resnet29.py` pasa cada detección (ya corregida) por la ResNet29 entrenada en
+la fase 1 (`resnet29_patient_aug`, cubo de 24 mm) y combina los puntajes como
+p = p_detector^(1 - w) x p_resnet^w. Cada estudio lo clasifica el modelo del fold que no vio a
+ese paciente; el script reconstruye la partición y comprueba que coincide con la del
+entrenamiento (1036 pacientes). El peso w se elige en los 30 estudios de calibración.
+
+**Resultado: no ayuda, y no se aplica.** En la calibración el mejor peso es w = 0 (CPM de 0,991
+con w = 0, 0,963 con 0,25 y 0,700 con 1). En prueba el CPM queda en 0,915.
+
+Por qué no ayuda:
+
+- Separa aciertos de falsos positivos un poco peor que el propio detector (AUC de 0,883 frente a
+  0,899 en las 1339 detecciones del subconjunto 0), y bastante peor entre las detecciones con
+  puntaje mayor que 0,5 (0,808 frente a 0,880), que son las que deciden el CPM.
+- A la mitad de los falsos positivos les da más de 0,55. Se entrenó contra candidatos negativos
+  de LUNA16 (`candidates_V2`) y «no nódulos» de LNDb, que son más fáciles que los errores de un
+  detector moderno: vasos y cicatrices que parecen nódulos.
+- La calibración está saturada (0,991), porque la corrección de posición se ajustó en esos
+  mismos estudios, así que deja poco margen para elegir w. Solo como descripción, sin valor de
+  elección: en prueba, w = 0,25 daría 0,925, dentro del intervalo de 0,915.
+
+Para que sirva habría que reentrenarla con los falsos positivos del detector como negativos
+(minería de negativos difíciles) en estudios de entrenamiento, y elegir w en estudios distintos
+de los usados para la corrección.
