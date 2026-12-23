@@ -1,10 +1,12 @@
 """Analizar un estudio nuevo: detector de MONAI con la corrección de posición, en este equipo."""
 
 import hashlib
+from pathlib import Path
 
 import streamlit as st
 
-from deeplung import analysis, panel
+from deeplung import analysis, panel, ui
+from deeplung.data import dicom
 
 st.warning(
     "Herramienta de investigación. **No es un dispositivo médico** y su resultado no sirve "
@@ -20,45 +22,100 @@ st.caption(
 
 source = st.segmented_control(
     "Origen del estudio",
-    ["Ruta en este equipo", "Subir archivos"],
+    ["Ruta en este equipo", "Subir carpeta DICOM", "Subir .mhd y .raw"],
     default="Ruta en este equipo",
     required=True,
     key="analyze_source",
     help="La ruta no copia nada y gasta menos memoria: conviene para estudios grandes.",
 )
 
-study_id, load = None, None
-if source == "Subir archivos":
+
+def digest_of(files) -> str:
+    digest = hashlib.sha256()
+    for f in sorted(files, key=lambda f: f.name):
+        digest.update(f"{f.name}:{f.size}".encode())
+    return digest.hexdigest()
+
+
+def series_for(key: str, find):
+    """Series DICOM de la fuente, buscadas una sola vez por fuente."""
+    cache = st.session_state.get("analyze_series")
+    if not cache or cache[0] != key:
+        with st.spinner("Buscando series de TC..."):
+            cache = (key, find())
+        st.session_state.analyze_series = cache
+    return cache[1]
+
+
+study_id, load, series_list = None, None, None
+if source == "Subir .mhd y .raw":
     files = st.file_uploader(
         "Archivo .mhd y su .raw",
         type=["mhd", "raw"],
         accept_multiple_files=True,
         key="analyze_files",
-        help="Formato MetaImage sin comprimir, como LUNA16 y LNDb. DICOM todavía no.",
+        help="Formato MetaImage sin comprimir, como LUNA16 y LNDb.",
     )
     if files:
-        digest = hashlib.sha256()
-        for f in sorted(files, key=lambda f: f.name):
-            digest.update(f"{f.name}:{f.size}".encode())
-        study_id = digest.hexdigest()
+        study_id = digest_of(files)
 
         def load():
             return analysis.volume_from_uploads(files)
+elif source == "Subir carpeta DICOM":
+    files = st.file_uploader(
+        "Carpeta con los cortes DICOM",
+        accept_multiple_files="directory",
+        key="analyze_dicom",
+        help="Un archivo por corte. Si la carpeta tiene varias series, eliges cuál analizar.",
+    )
+    if files:
+        study_id = digest_of(files)
+        series_list = series_for(study_id, lambda: dicom.find_series(files))
 else:
     path = (
         st.text_input(
-            "Ruta del archivo .mhd",
+            "Ruta de un archivo .mhd o de una carpeta DICOM",
             key="analyze_path",
-            placeholder=r"D:\ruta\al\estudio.mhd",
+            placeholder=r"D:\ruta\al\estudio.mhd  o  D:\ruta\a\la\carpeta_dicom",
         )
         .strip()
         .strip('"')
     )
-    if path:
+    if path and Path(path).expanduser().is_dir():
+        study_id = path
+        series_list = series_for(path, lambda: dicom.find_series(dicom.files_in(path)))
+    elif path:
         study_id = path
 
         def load():
             return analysis.volume_from_path(path)
+
+
+if series_list is not None:
+    if not series_list:
+        st.error("No encontré cortes de TC en DICOM con su posición.", title="Sin series de TC")
+        st.stop()
+    pick = st.selectbox(
+        "Serie",
+        range(len(series_list)),
+        format_func=lambda i: f"{series_list[i].description} · {series_list[i].slices} cortes",
+        key=f"analyze_pick_{study_id}",
+    )
+    series = series_list[pick]
+    study_id = f"{study_id}:{series.uid}"
+    if blocked := analysis.dicom_blocked(series):
+        st.error(blocked, title="Estudio sin anonimizar", icon=":material/lock:")
+        st.stop()
+    if series.identifiers:
+        st.warning(
+            "Este estudio conserva campos con datos del paciente: "
+            + ", ".join(series.identifiers)
+            + ". El panel no los muestra ni los guarda.",
+            icon=":material/lock:",
+        )
+
+    def load():
+        return dicom.read_series(series)
 
 
 busy = analysis.detector_busy([panel.load_detector_run(n) for n in panel.list_detector_runs()])
@@ -144,32 +201,16 @@ choice = st.pills(
     required=True,
     key=f"analyze_target_{result['id']}_{threshold}",
 )
-volume = result["volume"]
-step = float(volume.spacing[2])
-with st.container(horizontal=True, vertical_alignment="bottom"):
-    window = st.segmented_control(
-        "Ventana", list(panel.WINDOWS), default="pulmón", required=True, key="analyze_window"
-    )
-    slices = st.slider(
-        "Cortes desde el centro",
-        -15,
-        15,
-        0,
-        key=f"analyze_dz_{choice}",
-        help=f"Cada corte son {step:.2f} mm.",
-    )
-target = marks[choice]["xyz"]
-dz, hu = slices * step, panel.WINDOWS[window]
-full, zoom = st.columns([3, 2])
-full.image(
-    panel.render_slice(volume, target, marks, scale=2, window=hu, dz_mm=dz),
-    caption=f"Corte axial en z = {target[2] + dz:.1f} mm ({dz:+.1f} mm del centro)",
-    alt=f"Corte axial completo a {dz:+.1f} mm de la detección {choice + 1}",
+window = st.segmented_control(
+    "Ventana", list(panel.WINDOWS), default="pulmón", required=True, key="analyze_window"
 )
-zoom.image(
-    panel.render_slice(volume, target, marks, half_mm=25, scale=6, window=hu, dz_mm=dz),
-    caption="Acercamiento de 50 mm",
-    alt=f"Acercamiento de 50 mm alrededor de la detección {choice + 1}",
+ui.slice_viewer(
+    result["volume"],
+    marks[choice]["xyz"],
+    marks,
+    dz_key=f"analyze_dz_{result['id']}_{choice}",
+    play_key="analyze_play",
+    hu=panel.WINDOWS[window],
 )
 st.dataframe(
     shown.rename(

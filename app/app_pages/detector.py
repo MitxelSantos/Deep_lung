@@ -4,7 +4,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from deeplung import panel
+from deeplung import panel, ui
 from deeplung.data.volume import read_mhd
 
 
@@ -247,37 +247,21 @@ if not path.exists():
     st.error(f"No encuentro {path}", title="Falta el estudio")
     st.stop()
 vol = volume(str(path))
-step = float(vol.spacing[2])
-with st.container(horizontal=True, vertical_alignment="bottom"):
-    window = st.segmented_control(
-        "Ventana",
-        list(panel.WINDOWS),
-        default="pulmón",
-        required=True,
-        key="viewer_window",
-        help="Pulmón: -1000 a 400 HU. Mediastino: -160 a 240 HU.",
-    )
-    slices = st.slider(
-        "Cortes desde el centro",
-        -15,
-        15,
-        0,
-        key=f"viewer_dz_{uid}_{choice}",
-        help=f"Cada corte son {step:.2f} mm. Sirve para ver dónde empieza y termina la marca.",
-    )
-dz = slices * step
-z = target["xyz"][2] + dz
-hu = panel.WINDOWS[window]
-full, zoom = st.columns([3, 2])
-full.image(
-    panel.render_slice(vol, target["xyz"], marks, scale=2, window=hu, dz_mm=dz),
-    caption=f"Corte axial en z = {z:.1f} mm ({dz:+.1f} mm del centro)",
-    alt=f"Corte axial completo a {dz:+.1f} mm de {label(target)}",
+window = st.segmented_control(
+    "Ventana",
+    list(panel.WINDOWS),
+    default="pulmón",
+    required=True,
+    key="viewer_window",
+    help="Pulmón: -1000 a 400 HU. Mediastino: -160 a 240 HU.",
 )
-zoom.image(
-    panel.render_slice(vol, target["xyz"], marks, half_mm=25, scale=6, window=hu, dz_mm=dz),
-    caption="Acercamiento de 50 mm",
-    alt=f"Acercamiento de 50 mm alrededor de {label(target)}",
+ui.slice_viewer(
+    vol,
+    target["xyz"],
+    marks,
+    dz_key=f"viewer_dz_{uid}_{choice}",
+    play_key="viewer_play",
+    hu=panel.WINDOWS[window],
 )
 with st.expander("Detecciones de este estudio"):
     st.dataframe(

@@ -216,3 +216,55 @@ def test_analyze_page_rejects_a_wrong_path(outputs, tmp_path):
     at.button(key="analyze_go").click().run()
     assert not at.exception
     assert "No existe" in at.error[0].value
+
+
+def test_slice_buttons_and_playback(outputs, tmp_path):
+    write_study(tmp_path / "datos")
+    write_detector_run(outputs, tmp_path / "datos", finished=True)
+    at = run_app()
+    nxt = next(b for b in at.button if b.key.endswith("_next"))
+    nxt.click().run()
+    nxt = next(b for b in at.button if b.key.endswith("_next"))
+    nxt.click().run()
+    assert "+2.0 mm del centro" in at.image[0].captions[0]
+    prev = next(b for b in at.button if b.key.endswith("_prev"))
+    prev.click().run()
+    assert "+1.0 mm del centro" in at.image[0].captions[0]
+
+    at.button(key="viewer_play_button").click().run()
+    assert not at.exception, at.exception
+    assert at.button(key="viewer_play_button").label == "Pausa"
+    assert next(b for b in at.button if b.key.endswith("_next")).disabled
+    shown = at.image[0].captions[0]
+    at.run()  # cada vuelta del temporizador avanza un corte
+    assert at.image[0].captions[0] != shown
+    at.button(key="viewer_play_button").click().run()
+    assert at.button(key="viewer_play_button").label == "Reproducir"
+
+
+def test_analyze_page_with_a_dicom_folder(outputs, tmp_path, monkeypatch):
+    pytest.importorskip("pydicom")
+    from test_dicom import series_files
+
+    from deeplung import analysis
+
+    monkeypatch.delenv("DEEPLUNG_SITE", raising=False)
+    found = pd.DataFrame([[-20.0, 35.0, -100.0, 6.0, 6.0, 6.0, 0.9]], columns=analysis.COLUMNS)
+    monkeypatch.setattr(analysis, "run_detection", lambda volume: (found, 5.0))
+    for name, patient in (("anonimo", None), ("con_nombre", "Perez^Juan")):
+        folder = tmp_path / name
+        folder.mkdir()
+        for f in series_files(patient=patient):
+            (folder / f.name).write_bytes(f.getvalue())
+
+    at = run_app("app_pages/analizar.py")
+    at.text_input(key="analyze_path").set_value(str(tmp_path / "anonimo")).run()
+    assert "Tórax · 20 cortes" in at.selectbox[0].options[0]
+    at.button(key="analyze_go").click().run()
+    assert not at.exception, at.exception
+    assert metrics(at)["Detecciones mostradas"] == "1 de 1"
+    assert len(at.image) == 2
+
+    at.text_input(key="analyze_path").set_value(str(tmp_path / "con_nombre")).run()
+    assert "PatientName" in at.error[0].value and "Perez" not in at.error[0].value
+    assert not any(b.key == "analyze_go" for b in at.button)

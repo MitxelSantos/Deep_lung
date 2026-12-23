@@ -7,6 +7,7 @@ no se guarda: lo que se sube se copia a memoria y su carpeta temporal se borra e
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import tempfile
 import time
@@ -128,4 +129,19 @@ def detector_busy(runs) -> str | None:
     for run in runs:
         if not run.finished and run.last_update and now - run.last_update < 600:
             return run.name
+    return None
+
+
+def dicom_blocked(series) -> str | None:
+    """Motivo para no abrir una serie DICOM sin anonimizar fuera del hospital, o None.
+
+    Un equipo se marca como del hospital con DEEPLUNG_SITE=hospital (ver data/privacy.py).
+    """
+    if series.identifiers and os.environ.get("DEEPLUNG_SITE") != "hospital":
+        return (
+            "Este DICOM conserva campos con datos del paciente ("
+            + ", ".join(series.identifiers)
+            + "). Fuera de un equipo del hospital solo se pueden analizar estudios "
+            "anonimizados. Anonimízalo dentro del hospital según el protocolo."
+        )
     return None

@@ -76,7 +76,12 @@ Mientras algo entrena o detecta, un panel de Streamlit lee `outputs/` y se actua
 
 - **Detector**: estudios hechos, tiempo restante, FROC y CPM parciales, sensibilidad por
   tamaño de nódulo y un visor de cortes con los nódulos anotados y las detecciones, con ventana
-  de pulmón o mediastino y desplazamiento entre cortes.
+  de pulmón o mediastino, botones de corte anterior y siguiente y reproducción.
+- **Analizar estudio**: corre el detector, con la corrección de posición, sobre un estudio
+  nuevo (un `.mhd` o una carpeta DICOM, por ruta o subido) y muestra los candidatos. Todo queda
+  en el equipo y no se guarda nada. Un DICOM con datos del paciente solo se abre en un equipo
+  marcado como del hospital (`DEEPLUNG_SITE=hospital`). Es una herramienta de investigación,
+  no un dispositivo médico.
 - **Entrenamiento**: curvas de pérdida y AUC por época y fold, y la comparación entre corridas.
 
 ![Panel del detector: métricas, FROC, sensibilidad por tamaño y tabla por estudio](docs/img/panel_detector.png)
