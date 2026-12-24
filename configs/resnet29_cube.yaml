@@ -1,5 +1,5 @@
 # Igual que resnet29_patient, pero separando por cubo como en la tesis.
-# Solo sirve para medir cuánto infla los resultados la fuga entre pacientes.
+# Sirve para comparar con la partición original; no se usa para reportar resultados.
 name: resnet29_cube
 model: resnet29
 cubes: outputs/cubes48

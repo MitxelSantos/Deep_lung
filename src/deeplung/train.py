@@ -37,7 +37,7 @@ class Config:
     model: str
     cubes: str
     datasets: list[str]
-    split: str  # "patient", o "cube" solo para medir la fuga de la tesis
+    split: str  # "patient", o "cube" solo para comparar con la partición de la tesis
     size: int = 16  # mm por lado, con vóxeles de 1 mm
     jitter: int = 0  # desplazamiento máximo en vóxeles; 0 y augment=False como la tesis
     augment: bool = False

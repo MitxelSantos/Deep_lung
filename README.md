@@ -12,8 +12,9 @@ evaluada por paciente.**
 ![MLflow](https://img.shields.io/badge/MLflow-3.19-0194E2?logo=mlflow&logoColor=white)
 
 Este proyecto retoma el trabajo de grado de Jose Miguel Santos Naranjo (Universidad de Ibagué,
-2023, publicado en SPIE 11842) y lo rehace con PyTorch y MONAI. El objetivo no es solo repetir
-las cifras: es comprobar cuáles se sostienen cuando la evaluación se hace bien.
+2023, publicado en SPIE 11842) y lo rehace con PyTorch y MONAI. El objetivo es llevarlo a las
+prácticas actuales del área: evaluación por paciente, métricas estándar y resultados que
+cualquiera pueda repetir.
 
 > [!CAUTION]
 > Es software de investigación. No es un dispositivo médico ni debe usarse para diagnosticar.
@@ -22,7 +23,7 @@ las cifras: es comprobar cuáles se sostienen cuando la evaluación se hace bien
 
 | Pregunta | Resultado |
 |---|---|
-| ¿Se sostiene el 97 % de exactitud de la tesis? | **No.** El 84 % sin aumento sí se reproduce; bien evaluada por paciente, la ResNet29 llega a AUC **0,965** |
+| ¿Qué se mantiene de la tesis? | La ResNet29, rehecha en PyTorch, repite el 84 % sin aumento; evaluada por paciente y con aumento solo en entrenamiento, llega a AUC **0,965** |
 | ¿Cuánto rinde el detector publicado de MONAI en LUNA16? | CPM **0,747** con la regla oficial |
 | ¿Por qué pierde nódulos? | Sus cajas salen corridas **~1,8 mm** siempre hacia el mismo lado: un sesgo en los pesos publicados |
 | ¿Y corrigiendo ese sesgo? | CPM **0,915** (IC 95 % 0,860 a 0,964), los 112 nódulos encontrados, verificado con el script oficial |
@@ -40,7 +41,7 @@ flowchart LR
 
 ## Contenido
 
-- [Resultados](#resultados): revisión de la tesis, clasificación de cubos y detección
+- [Resultados](#resultados): de la tesis a este proyecto, clasificación de cubos y detección
 - [Panel](#panel): seguimiento en vivo y análisis de un estudio nuevo
 - [Cómo usarlo](#cómo-usarlo): datos, instalación, entrenamiento, detector, MLflow y Docker
 - [Decisiones](#decisiones) y [datos clínicos](#datos-clínicos)
@@ -48,17 +49,20 @@ flowchart LR
 
 ## Resultados
 
-### Lo que se encontró al revisar la tesis
+### De la tesis a este proyecto
 
-| Hallazgo | Efecto | Corrección |
+Al rehacer el código de 2023 se revisó cada paso. Estos son los cambios de método y lo que
+motivó cada uno:
+
+| Tesis (2023) | Ahora | Por qué |
 |---|---|---|
-| Se perdía la orientación del volumen al recortar las HU | 245 de 1954 nódulos (12,5 %) quedaron fuera de su cubo y se usaron con la etiqueta «nódulo» | `Volume` conserva la orientación; pruebas con volúmenes rotados e invertidos |
-| Partición por cubo y copias rotadas creadas antes de separar | El mismo nódulo, girado, quedaba en entrenamiento y en prueba | Partición por paciente, aumento solo en entrenamiento y `assert_disjoint` |
-| Exactitud del 97 % medida en 200 cubos con rotaciones repetidas | Cifra con poco respaldo | Se reporta AUC con intervalo de confianza |
-| Exactitud de segmentación por vóxel (95,59 %) | Predecir solo fondo ya da casi 95 % | Se usará Dice |
-| Nunca se calculó la curva FROC | No había métrica comparable con otros trabajos | FROC y CPM con la regla oficial de LUNA16 |
+| Al recortar las HU no se copiaba la orientación del volumen | `Volume` conserva la orientación, con pruebas en volúmenes rotados e invertidos | En 245 de 1954 nódulos (12,5 %), casi todos de LNDb, el cubo no quedaba sobre el nódulo |
+| Partición por cubo; en una versión, las copias rotadas se creaban antes de separar | Partición por paciente, aumento solo en entrenamiento y `assert_disjoint` | Que el mismo nódulo, girado, no aparezca en entrenamiento y en prueba |
+| Exactitud en 200 cubos | AUC con intervalo de confianza en cinco folds | El 97 % con aumento no se pudo reproducir: la prueba incluía rotaciones del mismo nódulo |
+| Exactitud por vóxel en segmentación (95,59 %) | Dice | Con poco nódulo en cada parche, la exactitud por vóxel ronda el 95 % aunque se prediga solo fondo |
+| Clasificación de cubos | Además, FROC y CPM con la regla oficial de LUNA16 | Es la métrica con la que se comparan los detectores |
 
-El detalle está en [hallazgos sobre la tesis](docs/hallazgos_tesis.md).
+El detalle está en [de la tesis a este proyecto](docs/hallazgos_tesis.md).
 
 ### Clasificación de cubos (ResNet29 de la tesis, en PyTorch)
 
@@ -67,14 +71,15 @@ desde cero en este proyecto; no se usan los pesos de 2023.
 
 | Variante | AUC (IC 95 %) | Exactitud |
 |---|---|---|
-| Tesis: partición por cubo, con aumento | no reportado | 97 % (no reproducible) |
-| Tesis: sin aumento | no reportado | 84,3 % |
+| Tesis (2023): con aumento, partición por cubo | no reportado | 97 % (no se pudo reproducir) |
+| Tesis (2023): sin aumento | no reportado | 84,3 % |
 | Partición por cubo, sin aumento | 0,883 | 81,1 % |
 | Partición por paciente, sin aumento | 0,911 | 84,0 % |
-| Partición por paciente, cubo de 24 mm y aumento correcto | **0,965** (0,957 a 0,973) | **90,4 %** |
+| Partición por paciente, cubo de 24 mm y aumento solo en entrenamiento | **0,965** (0,957 a 0,973) | **90,4 %** |
 
-El aumento de datos ayuda de verdad, pero el 97 % no se sostiene. El promedio esconde una
-diferencia grande entre conjuntos: AUC de 0,995 en LUNA16 y de 0,795 en LNDb.
+El aumento de datos sí mejora el resultado: con evaluación por paciente, la exactitud pasa de
+84,0 % a 90,4 %. El promedio esconde una diferencia grande entre conjuntos: AUC de 0,995 en
+LUNA16 y de 0,795 en LNDb.
 
 ### Detección en estudio completo (RetinaNet 3D de MONAI)
 
@@ -378,7 +383,7 @@ Las versiones de todas las dependencias están fijas en `requirements/constraint
 ```
 app/            panel de Streamlit (una página por archivo en app_pages/)
 configs/        configuraciones de entrenamiento y corrección del detector
-docs/           hallazgos de la tesis, estado del arte y reglas para datos clínicos
+docs/           de la tesis a este proyecto, estado del arte y reglas para datos clínicos
 scripts/        detector, calibración, LNDb, comparación con el script oficial y MLflow
 src/deeplung/   paquete: lectura de volúmenes y DICOM, cubos, modelos, métricas y panel
   detection/    entrenamiento del detector propio: estudios, remuestreo, recortes y bucle
