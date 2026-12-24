@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 
 import pandas as pd
@@ -19,9 +18,7 @@ def annotations(dataset: str | None = None, root: str | None = None):
 
 
 def run_annotations(run):
-    # En Docker los datos están en /datos; DEEPLUNG_DATOS manda sobre la ruta de la corrida
-    root = os.environ.get("DEEPLUNG_DATOS") or run.config.get("root")
-    return annotations(run.config.get("dataset"), root)
+    return annotations(run.config.get("dataset"), panel.data_root(run.config))
 
 
 @st.cache_resource(max_entries=4, show_spinner="Abriendo el estudio...")
@@ -173,10 +170,13 @@ if not done:
 
 run = head if already_finished else panel.load_detector_run(name)
 nodules, ignored = run_annotations(run)
-# En Docker los datos están en /datos; DEEPLUNG_DATOS manda sobre la ruta guardada en la corrida
-root = os.environ.get("DEEPLUNG_DATOS") or run.config.get("root")
+root = panel.data_root(run.config)
 if not root:
-    st.warning("La corrida no guardó la carpeta de datos (config.json).", title="Sin imágenes")
+    st.warning(
+        "No encuentro en este equipo la carpeta con LUNA/ y LNDB/. Indícala con la variable "
+        "DEEPLUNG_DATOS antes de abrir el panel.",
+        title="Sin imágenes",
+    )
     st.stop()
 
 with st.container(horizontal=True, vertical_alignment="bottom"):

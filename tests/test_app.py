@@ -158,9 +158,34 @@ def test_finished_run_shows_final_cpm(outputs, tmp_path):
 
 
 def test_missing_study_shows_error(outputs, tmp_path):
+    (tmp_path / "sin_datos").mkdir()
     write_detector_run(outputs, tmp_path / "sin_datos", finished=False)
     at = run_app("app_pages/detector.py")
     assert at.error and at.error[0].value.startswith("No encuentro")
+
+
+def test_without_a_data_folder_the_viewer_says_so(outputs, tmp_path):
+    write_detector_run(outputs, tmp_path / "no_existe", finished=False)
+    at = run_app("app_pages/detector.py")
+    assert not at.error
+    assert any("DEEPLUNG_DATOS" in w.value for w in at.warning)
+
+
+def test_a_run_made_in_docker_uses_the_data_folder_of_this_computer(outputs, tmp_path):
+    """Una corrida del contenedor guarda /datos: el visor usa la carpeta de otra corrida."""
+    write_study(tmp_path / "datos")
+    write_detector_run(outputs, tmp_path / "datos", finished=True)
+    docker = outputs / "detector/zz_docker"  # la última en la lista, como docker_prueba
+    docker.mkdir()
+    for name in ("done.txt", "times.csv", "detections.csv"):
+        (docker / name).write_bytes((outputs / "detector/prueba" / name).read_bytes())
+    (docker / "config.json").write_text(json.dumps({"fold": 0, "series": 1, "root": "/datos"}))
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    at.switch_page("app_pages/detector.py").run()
+    at.selectbox(key="detector_run").set_value("zz_docker").run()
+    assert not at.exception, at.exception
+    assert not at.error, [e.value for e in at.error]
+    assert len(at.image) == 2  # corte completo y acercamiento
 
 
 def test_training_page(outputs):

@@ -121,3 +121,21 @@ def test_render_slice_marks_only_visible_planes():
     assert not ((image[..., 1] > 200) & (image[..., 0] < 50)).any()  # el verde no
     zoom = panel.render_slice(volume, [32.0, 32.0, 20.0], [near], half_mm=10, scale=3)
     assert zoom.size == (60, 60)
+
+
+def test_data_root_prefers_the_variable_then_the_run_then_other_runs(tmp_path, monkeypatch):
+    here, there = tmp_path / "datos", tmp_path / "otros"
+    here.mkdir()
+    there.mkdir()
+    runs = tmp_path / "detector"
+    (runs / "vieja").mkdir(parents=True)
+    (runs / "vieja/config.json").write_text(json.dumps({"root": str(there)}))
+    monkeypatch.delenv("DEEPLUNG_DATOS", raising=False)
+
+    assert panel.data_root({"root": str(here)}, runs) == str(here)
+    # hecha en el contenedor: /datos no existe aquí, se usa la de otra corrida
+    assert panel.data_root({"root": "/datos_que_no_existen"}, runs) == str(there)
+    monkeypatch.setenv("DEEPLUNG_DATOS", str(here))
+    assert panel.data_root({"root": str(there)}, runs) == str(here)
+    monkeypatch.setenv("DEEPLUNG_DATOS", str(tmp_path / "tampoco"))
+    assert panel.data_root({}, tmp_path / "vacia") is None

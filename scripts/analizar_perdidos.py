@@ -62,7 +62,10 @@ def main():
 
     run = panel.load_detector_run(args.run.name, args.run.parent)
     nodules, ignored = panel.load_annotations()
-    data = Path(run.config["root"]) / "LUNA/Data"
+    root = panel.data_root(run.config)
+    if root is None:
+        raise SystemExit("No encuentro la carpeta de datos; indícala con DEEPLUNG_DATOS")
+    data = Path(root) / "LUNA/Data"
     groups = dict(tuple(run.detections.groupby("seriesuid")))
     series = [uid for uid in run.done if uid in nodules]
 

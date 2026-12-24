@@ -7,7 +7,9 @@ panel solo mira. Nada de esto sale del equipo.
 from __future__ import annotations
 
 import csv
+import itertools
 import json
+import os
 import time
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -179,6 +181,23 @@ def load_detector_run(name: str, root: Path | None = None) -> DetectorRun:
         last,
         _json(folder / "metrics.json"),
     )
+
+
+def data_root(config: dict, root: Path | None = None) -> str | None:
+    """Carpeta con LUNA/ y LNDB/ para leer los estudios de una corrida del detector.
+
+    Manda DEEPLUNG_DATOS (en Docker es /datos). Después va la ruta guardada en la corrida, si
+    existe en este equipo. Una corrida hecha dentro del contenedor guarda /datos, que en Windows
+    no existe: entonces se usa la carpeta de otra corrida que sí exista aquí.
+    """
+    root = DETECTOR if root is None else root  # se lee al llamar, para las pruebas
+    first = [os.environ.get("DEEPLUNG_DATOS"), config.get("root")]
+    # las demás corridas se leen solo si las dos primeras no sirven
+    others = ((_json(p) or {}).get("root") for p in sorted(root.glob("*/config.json")))
+    for candidate in itertools.chain(first, others):
+        if candidate and Path(candidate).is_dir():
+            return str(candidate)
+    return None
 
 
 def _by_series(path: Path) -> dict[str, tuple[list, list]]:

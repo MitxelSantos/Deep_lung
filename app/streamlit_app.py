@@ -6,6 +6,15 @@ Uso (PowerShell, en la carpeta del proyecto):
 
 import streamlit as st
 
+from deeplung import recarga
+
+# Streamlit no recarga src/deeplung por sí solo: sin esto, un panel abierto falla al usar una
+# función agregada después de abrirlo. Al recargar se vacían las cachés, que podían guardar
+# objetos de la versión anterior.
+if recarga.reload_if_changed():
+    st.cache_data.clear()
+    st.cache_resource.clear()
+
 st.set_page_config(page_title="deep-lung", page_icon=":material/pulmonology:", layout="wide")
 
 page = st.navigation(

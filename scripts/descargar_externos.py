@@ -14,11 +14,11 @@ así que no se descargan: solo se lee el índice de cada zip, con peticiones por
 
 from __future__ import annotations
 
+import argparse
 import csv
 import hashlib
 import io
 import json
-import sys
 import time
 import urllib.request
 import zipfile
@@ -157,6 +157,8 @@ def main(root: Path) -> None:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit(__doc__)
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("carpeta", type=Path, help="destino, normalmente data\\external")
+    main(parser.parse_args().carpeta)
