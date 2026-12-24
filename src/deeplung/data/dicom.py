@@ -34,6 +34,29 @@ def _read(source, header_only: bool):
     return pydicom.dcmread(source, stop_before_pixels=header_only, force=False)
 
 
+def check_decoder(ds) -> None:
+    """Falla con un mensaje claro si los cortes vienen comprimidos y falta su decodificador.
+
+    pydicom lee RLE y, con Pillow, JPEG 2000. JPEG sin pérdida (Process 14) y JPEG-LS, los más
+    comunes en un PACS, necesitan python-gdcm (en el extra «panel» y en las versiones fijas).
+    """
+    from pydicom.pixels import get_decoder
+
+    syntax = getattr(getattr(ds, "file_meta", None), "TransferSyntaxUID", None)
+    if syntax is None or not syntax.is_compressed:
+        return
+    try:
+        available = get_decoder(syntax).is_available
+    except NotImplementedError:  # sintaxis que pydicom no sabe decodificar
+        available = False
+    if not available:
+        raise ValueError(
+            f"Los cortes vienen comprimidos en «{syntax.name}» y no hay un decodificador "
+            "instalado para ese formato. Instala python-gdcm con la versión de "
+            "requirements/constraints.txt."
+        )
+
+
 def find_series(sources) -> list[Series]:
     """Agrupa los archivos por serie y devuelve las de TC, de más a menos cortes.
 
@@ -115,6 +138,7 @@ def read_series(series: Series, min_slices: int = 16) -> Volume:
             "El espacio entre cortes no es uniforme: faltan cortes o hay varias series"
         )
 
+    check_decoder(slices[0])
     shape = (int(slices[0].Rows), int(slices[0].Columns))
     array = np.empty((len(slices), *shape), dtype=np.int16)
     for k, ds in enumerate(slices):

@@ -28,7 +28,7 @@ cualquiera pueda repetir.
 | ¿Por qué pierde nódulos? | Sus cajas salen corridas **~1,8 mm** siempre hacia el mismo lado: un sesgo en los pesos publicados |
 | ¿Y corrigiendo ese sesgo? | CPM **0,915** (IC 95 % 0,860 a 0,964), los 112 nódulos encontrados, verificado con el script oficial |
 | ¿Funciona en otro hospital? | En LNDb el sesgo se repite y la misma corrección lo elimina: CPM de 0,267 a **0,447** (0,710 con acuerdo de dos lectores) |
-| ¿Lee bien el DICOM de un tomógrafo? | Sí: los 89 estudios de prueba, leídos desde el DICOM original de LIDC-IDRI (GE, Philips y Siemens), dan el mismo volumen y el mismo CPM que los `.mhd` |
+| ¿Lee bien el DICOM de un tomógrafo? | Sí: los 89 estudios de prueba, leídos desde el DICOM original de LIDC-IDRI (GE, Philips y Siemens), dan el mismo volumen y el mismo CPM que los `.mhd`, también comprimidos sin pérdida como en un PACS |
 
 ```mermaid
 flowchart LR
@@ -141,8 +141,23 @@ estudios del subconjunto 0: 22 870 cortes, 12 GB.
 | Detecciones | Iguales en 88 de 89 estudios, con la posición a menos de 0,001 mm. En el otro falta una detección de puntaje 0,02, justo en el umbral; como el volumen es idéntico, viene de la variación numérica de la GPU |
 | CPM | El mismo: 0,747 sin corregir y **0,915** corregido, con la misma curva FROC e intervalos |
 
-Las 89 series vienen sin comprimir, así que falta probar DICOM comprimido. TCIA reemplaza los
-datos personales por valores ficticios, pero esos campos siguen presentes. El panel reconoce las
+Las 89 series vienen sin comprimir. Para probar los formatos que usa un PACS, tres de ellas (una
+por fabricante) se copiaron con GDCM a cuatro formatos comprimidos sin pérdida, y cada copia se
+leyó con el lector del proyecto:
+
+| Formato | Tamaño frente al original | Volumen |
+|---|---|---|
+| RLE | 46 % a 61 % | Idéntico en las 3 series |
+| JPEG sin pérdida (Process 14) | 41 % a 48 % | Idéntico en las 3 series |
+| JPEG-LS sin pérdida | 34 % a 43 % | Idéntico en las 3 series |
+| JPEG 2000 sin pérdida | 36 % a 43 % | Idéntico en las 3 series |
+
+Cada corte comprimido también se verificó con pylibjpeg, un decodificador independiente de GDCM.
+JPEG sin pérdida y JPEG-LS necesitan `python-gdcm` (licencia BSD), que ya está en las
+dependencias. Si falta, el lector lo dice con un mensaje claro.
+
+TCIA reemplaza los datos personales por valores ficticios, pero esos campos siguen presentes. El
+panel reconoce las
 series de LIDC-IDRI por la raíz de su identificador (SeriesInstanceUID) y las deja analizar;
 cualquier otro DICOM con esos campos sigue bloqueado fuera del hospital.
 
@@ -233,6 +248,10 @@ python scripts\evaluar_detector.py --root "D:\ruta\a\los\datos" --fold 0 --dicom
 
 # Compara cada serie con su .mhd y las detecciones de las dos corridas
 python scripts\comparar_dicom.py --root "D:\ruta\a\los\datos" --corridas outputs\detector\monai_fold0 outputs\detector\monai_dicom_fold0
+
+# Copia series a cuatro formatos comprimidos sin pérdida (data\lidc_comprimido) y comprueba
+# que el lector da el mismo volumen
+python scripts\comprimir_dicom.py --series <SeriesInstanceUID> <otro SeriesInstanceUID>
 ```
 
 </details>
@@ -459,7 +478,7 @@ hospital. Ver [reglas para datos clínicos](docs/datos_clinicos.md).
   listo y probado) y, en la fase 4, afinarlo con estudios del hospital.
 - [x] Probar el lector DICOM con estudios reales de tomógrafo: 89 series de LIDC-IDRI, idénticas
   a los `.mhd`.
-- [ ] Probar DICOM comprimido (JPEG 2000 o JPEG sin pérdida).
+- [x] Probar DICOM comprimido: RLE, JPEG sin pérdida, JPEG-LS y JPEG 2000 dan el mismo volumen.
 - [ ] Repetir el detector con la ventana del bundle (512x512x192) en una GPU de 16 GB o más, y
   recalibrar el sesgo para esa configuración.
 - [ ] Probar un modelo fundacional para reducir falsos positivos.

@@ -113,3 +113,61 @@ def test_read_folder_picks_the_requested_series(tmp_path):
     assert dicom.read_folder(tmp_path, short_uid).array.shape[0] == 17
     with pytest.raises(ValueError, match="SeriesInstanceUID"):
         dicom.read_folder(tmp_path, "1.2.3")
+
+
+def compressed(buffers, syntax):
+    """Las mismas series, comprimidas sin pérdida con el codificador propio de pydicom."""
+    out = []
+    for buffer in buffers:
+        buffer.seek(0)  # otra lectura pudo dejarlo al final
+        ds = pydicom.dcmread(buffer)
+        ds.compress(syntax, encoding_plugin="pydicom")
+        packed = io.BytesIO()
+        ds.save_as(packed, enforce_file_format=True)
+        packed.seek(0)
+        out.append(packed)
+    return out
+
+
+def test_rle_compressed_series_reads_the_same_volume():
+    from pydicom.uid import RLELossless
+
+    files = series_files()
+    plain = dicom.read_series(dicom.find_series(files)[0])
+    packed = dicom.read_series(dicom.find_series(compressed(files, RLELossless))[0])
+    assert np.array_equal(packed.array, plain.array)
+    assert np.array_equal(packed.origin, plain.origin)
+
+
+@pytest.mark.parametrize("syntax", ["JPEGLosslessProcess14_1", "JPEGLSLossless"])
+def test_jpeg_lossless_series_reads_the_same_volume(syntax, tmp_path):
+    """Los formatos más comunes en un PACS; se leen con python-gdcm."""
+    pytest.importorskip("gdcm")
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from comprimir_dicom import transcode
+
+    plain, packed = tmp_path / "original", tmp_path / "comprimida"
+    plain.mkdir()
+    packed.mkdir()
+    for k, buffer in enumerate(series_files()):
+        (plain / f"{k:03d}.dcm").write_bytes(buffer.getvalue())
+        transcode(plain / f"{k:03d}.dcm", packed / f"{k:03d}.dcm", syntax)
+    header = pydicom.dcmread(next(packed.iterdir()), stop_before_pixels=True)
+    assert header.file_meta.TransferSyntaxUID.is_compressed
+    assert np.array_equal(dicom.read_folder(packed).array, dicom.read_folder(plain).array)
+
+
+def test_a_missing_decoder_gives_a_clear_message(monkeypatch):
+    import pydicom.pixels
+    from pydicom.uid import RLELossless
+
+    class Missing:
+        is_available = False
+
+    monkeypatch.setattr(pydicom.pixels, "get_decoder", lambda syntax: Missing())
+    series = dicom.find_series(compressed(series_files(), RLELossless))[0]
+    with pytest.raises(ValueError, match="python-gdcm"):
+        dicom.read_series(series)

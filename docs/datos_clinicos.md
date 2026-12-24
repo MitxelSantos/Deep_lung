@@ -33,7 +33,8 @@ evaluación con pacientes ocurren allí. El equipo del hospital necesitará una 
 - El lector de series DICOM (`deeplung.data.dicom`) solo informa los **nombres** de los campos
   de riesgo que encuentra, nunca sus valores. Se verificó con los DICOM originales de 89
   estudios de LIDC-IDRI (GE, Philips y Siemens): da el mismo volumen que los `.mhd` de LUNA16.
-  Falta probarlo con DICOM comprimido.
+  También lee DICOM comprimido sin pérdida (RLE, JPEG sin pérdida, JPEG-LS y JPEG 2000), con
+  `python-gdcm` para los dos JPEG; se comprobó con copias comprimidas de esas series.
 - La página «Analizar estudio» del panel se niega a abrir un DICOM con campos de riesgo fuera de
   un equipo marcado con `DEEPLUNG_SITE=hospital`. Dentro del hospital lo abre con un aviso.
 - La única excepción son las series de conjuntos públicos que su archivo ya anonimizó, como
