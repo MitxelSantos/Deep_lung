@@ -27,6 +27,15 @@ source = st.segmented_control(
     key="analyze_source",
     help="La ruta no copia nada y gasta menos memoria: conviene para estudios grandes.",
 )
+st.session_state.setdefault("analyze_round", 0)
+
+
+def new_study():
+    """Vacía lo cargado y el resultado anterior para empezar con otro estudio."""
+    st.session_state.analyze_round += 1  # una clave nueva deja vacíos los cargadores
+    st.session_state.analyze_path = ""
+    for key in ("analysis", "analyze_series"):  # el volumen anterior ocupa RAM
+        st.session_state.pop(key, None)
 
 
 def series_for(key: str, find):
@@ -45,7 +54,7 @@ if source == "Subir .mhd y .raw":
         "Archivo .mhd y su .raw",
         type=["mhd", "raw"],
         accept_multiple_files=True,
-        key="analyze_files",
+        key=f"analyze_files_{st.session_state.analyze_round}",
         help="Formato MetaImage sin comprimir, como LUNA16 y LNDb.",
     )
     if files:
@@ -57,7 +66,7 @@ elif source == "Subir carpeta DICOM":
     files = st.file_uploader(
         "Carpeta con los cortes DICOM",
         accept_multiple_files="directory",
-        key="analyze_dicom",
+        key=f"analyze_dicom_{st.session_state.analyze_round}",
         help="Un archivo por corte. Si la carpeta tiene varias series, eliges cuál analizar.",
     )
     if files:
@@ -82,6 +91,15 @@ else:
         def load():
             return analysis.volume_from_path(path)
 
+
+if study_id:
+    st.button(
+        "Cargar otro estudio",
+        icon=":material/restart_alt:",
+        on_click=new_study,
+        key="analyze_new",
+        help="Quita el estudio cargado y su resultado para elegir otro.",
+    )
 
 if series_list is not None:
     if not series_list:

@@ -234,6 +234,13 @@ def test_analyze_page_with_local_path(outputs, tmp_path, monkeypatch):
     assert at.dataframe[0].value["x (mm)"].tolist() == [32.0, 10.0]
     assert len(calls) == 1  # cambiar controles no vuelve a correr el detector
 
+    at.button(key="analyze_new").click().run()  # empezar con otro estudio
+    assert not at.exception, at.exception
+    assert at.text_input(key="analyze_path").value == ""
+    assert "analysis" not in at.session_state  # libera el volumen anterior
+    assert at.session_state["analyze_round"] == 1  # los cargadores quedan vacíos
+    assert not at.metric and not at.button
+
 
 def test_analyze_page_rejects_a_wrong_path(outputs, tmp_path):
     at = run_app("app_pages/analizar.py")
