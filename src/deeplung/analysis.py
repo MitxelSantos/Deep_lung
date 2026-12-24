@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from deeplung.data.privacy import public_dicom_source
 from deeplung.data.volume import Volume, read_mhd, read_mhd_header
 
 # Relativas a la carpeta del proyecto, no a la carpeta desde donde se corre
@@ -171,8 +172,11 @@ def training_busy(outputs: Path | None = None) -> str | None:
 def dicom_blocked(series) -> str | None:
     """Motivo para no abrir una serie DICOM sin anonimizar fuera del hospital, o None.
 
-    Un equipo se marca como del hospital con DEEPLUNG_SITE=hospital (ver data/privacy.py).
+    Un equipo se marca como del hospital con DEEPLUNG_SITE=hospital (ver data/privacy.py). Las
+    series de un conjunto público ya anonimizado por su archivo, como LIDC-IDRI, no se bloquean.
     """
+    if public_dicom_source(series.uid):
+        return None
     if series.identifiers and os.environ.get("DEEPLUNG_SITE") != "hospital":
         return (
             "Este DICOM conserva campos con datos del paciente ("

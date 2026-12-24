@@ -40,6 +40,13 @@ PUBLIC = {name: DataPolicy(name, is_clinical=False) for name in ("luna16", "lndb
 # Conjuntos de cubos sacados de otro: heredan su política.
 DERIVED = {"luna16_dificiles": "luna16"}
 
+# Raíces de SeriesInstanceUID de conjuntos públicos que su archivo ya anonimizó. Sus campos de
+# identidad traen valores ficticios (en LIDC-IDRI, PatientID «LIDC-IDRI-0721» y fechas del año
+# 2000), así que los campos presentes no indican datos reales. Un estudio del hospital no lleva
+# estas raíces. El punto final evita que una raíz más larga, como «...6001» seguido de «0.»,
+# pase por buena.
+PUBLIC_DICOM_ROOTS = {"1.3.6.1.4.1.14519.5.2.1.6279.6001.": "LIDC-IDRI (TCIA)"}
+
 
 def policy_for(dataset: str) -> DataPolicy:
     source = DERIVED.get(dataset, dataset)
@@ -60,6 +67,14 @@ def require_allowed(policy: DataPolicy) -> None:
         raise PrivacyError(f"{policy.dataset}: falta la referencia del aval escrito")
     if os.environ.get("DEEPLUNG_SITE") != "hospital":
         raise PrivacyError(f"{policy.dataset}: solo se puede abrir en un equipo del hospital")
+
+
+def public_dicom_source(series_uid: str) -> str | None:
+    """Nombre del conjunto público al que pertenece una serie DICOM, o None."""
+    for root, name in PUBLIC_DICOM_ROOTS.items():
+        if series_uid.startswith(root):
+            return name
+    return None
 
 
 def _is_empty(value) -> bool:

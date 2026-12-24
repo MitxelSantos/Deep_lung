@@ -142,8 +142,9 @@ estudios del subconjunto 0: 22 870 cortes, 12 GB.
 | CPM | El mismo: 0,747 sin corregir y **0,915** corregido, con la misma curva FROC e intervalos |
 
 Las 89 series vienen sin comprimir, así que falta probar DICOM comprimido. TCIA reemplaza los
-datos personales por valores ficticios, pero esos campos siguen presentes: fuera del hospital
-el panel los bloquea, como está previsto.
+datos personales por valores ficticios, pero esos campos siguen presentes. El panel reconoce las
+series de LIDC-IDRI por la raíz de su identificador (SeriesInstanceUID) y las deja analizar;
+cualquier otro DICOM con esos campos sigue bloqueado fuera del hospital.
 
 ## Panel
 

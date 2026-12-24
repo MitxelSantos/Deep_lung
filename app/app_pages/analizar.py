@@ -5,7 +5,7 @@ from pathlib import Path
 import streamlit as st
 
 from deeplung import analysis, panel, ui
-from deeplung.data import dicom
+from deeplung.data import dicom, privacy
 
 st.warning(
     "Herramienta de investigación. **No es un dispositivo médico** y su resultado no sirve "
@@ -98,7 +98,13 @@ if series_list is not None:
     if blocked := analysis.dicom_blocked(series):
         st.error(blocked, title="Estudio sin anonimizar", icon=":material/lock:")
         st.stop()
-    if series.identifiers:
+    if public := privacy.public_dicom_source(series.uid):
+        st.info(
+            f"Estudio público de **{public}**: su archivo ya lo anonimizó y los campos de "
+            "identidad traen valores ficticios. El panel no los muestra ni los guarda.",
+            icon=":material/public:",
+        )
+    elif series.identifiers:
         st.warning(
             "Este estudio conserva campos con datos del paciente: "
             + ", ".join(series.identifiers)

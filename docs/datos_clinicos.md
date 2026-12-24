@@ -36,6 +36,10 @@ evaluación con pacientes ocurren allí. El equipo del hospital necesitará una 
   Falta probarlo con DICOM comprimido.
 - La página «Analizar estudio» del panel se niega a abrir un DICOM con campos de riesgo fuera de
   un equipo marcado con `DEEPLUNG_SITE=hospital`. Dentro del hospital lo abre con un aviso.
+- La única excepción son las series de conjuntos públicos que su archivo ya anonimizó, como
+  LIDC-IDRI. Se reconocen por la raíz de su SeriesInstanceUID (`PUBLIC_DICOM_ROOTS` en
+  `data/privacy.py`), que un estudio del hospital nunca lleva. Sus campos traen valores
+  ficticios.
 - El panel escucha solo en el propio equipo. Un estudio subido se copia a memoria y su carpeta
   temporal se borra enseguida; no se guarda en disco ni en `outputs/`.
 - Los errores no muestran identificadores ni valores.

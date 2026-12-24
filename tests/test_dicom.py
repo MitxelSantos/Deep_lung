@@ -10,7 +10,7 @@ from pydicom.dataset import Dataset, FileMetaDataset  # noqa: E402
 from pydicom.uid import CTImageStorage, ExplicitVRLittleEndian, generate_uid  # noqa: E402
 
 from deeplung import analysis  # noqa: E402
-from deeplung.data import dicom  # noqa: E402
+from deeplung.data import dicom, privacy  # noqa: E402
 
 CENTER = np.array([-20.0, 35.0, -100.0])  # nódulo en mm, LPS
 
@@ -50,8 +50,8 @@ def make_slice(k, series_uid, origin, spacing=(0.8, 0.7), step=2.0, patient=None
     return buffer
 
 
-def series_files(n=20, patient=None, skip=None):
-    uid, origin = generate_uid(), np.array([-40.0, 20.0, -120.0])
+def series_files(n=20, patient=None, skip=None, uid=None):
+    uid, origin = uid or generate_uid(), np.array([-40.0, 20.0, -120.0])
     files = [make_slice(k, uid, origin, patient=patient) for k in range(n) if k != skip]
     return files[::-1][::2] + files[::-1][1::2]  # desordenados a propósito
 
@@ -88,6 +88,20 @@ def test_identified_study_is_blocked_outside_the_hospital(monkeypatch):
     assert message and "PatientName" in message and "Perez" not in message
     monkeypatch.setenv("DEEPLUNG_SITE", "hospital")
     assert analysis.dicom_blocked(found[0]) is None
+
+
+def test_public_lidc_series_is_not_blocked_outside_the_hospital(monkeypatch):
+    monkeypatch.delenv("DEEPLUNG_SITE", raising=False)
+    lidc = generate_uid(prefix="1.3.6.1.4.1.14519.5.2.1.6279.6001.")
+    found = dicom.find_series(series_files(patient="LIDC-IDRI-0001", uid=lidc))
+    assert found[0].identifiers == ("PatientName",)  # el campo se sigue detectando
+    assert privacy.public_dicom_source(found[0].uid) == "LIDC-IDRI (TCIA)"
+    assert analysis.dicom_blocked(found[0]) is None
+    # una raíz que solo empieza igual no cuenta como pública
+    lookalike = generate_uid(prefix="1.3.6.1.4.1.14519.5.2.1.6279.60010.")
+    other = dicom.find_series(series_files(patient="Perez^Juan", uid=lookalike))
+    assert privacy.public_dicom_source(other[0].uid) is None
+    assert analysis.dicom_blocked(other[0])
 
 
 def test_read_folder_picks_the_requested_series(tmp_path):
