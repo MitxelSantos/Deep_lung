@@ -28,6 +28,7 @@ cualquiera pueda repetir.
 | ¿Por qué pierde nódulos? | Sus cajas salen corridas **~1,8 mm** siempre hacia el mismo lado: un sesgo en los pesos publicados |
 | ¿Y corrigiendo ese sesgo? | CPM **0,915** (IC 95 % 0,860 a 0,964), los 112 nódulos encontrados, verificado con el script oficial |
 | ¿Funciona en otro hospital? | En LNDb el sesgo se repite y la misma corrección lo elimina: CPM de 0,267 a **0,447** (0,710 con acuerdo de dos lectores) |
+| ¿Lee bien el DICOM de un tomógrafo? | Sí: los 89 estudios de prueba, leídos desde el DICOM original de LIDC-IDRI (GE, Philips y Siemens), dan el mismo volumen y el mismo CPM que los `.mhd` |
 
 ```mermaid
 flowchart LR
@@ -127,6 +128,23 @@ un solo lector, que son el 75 % de la referencia.
 El análisis completo, las cifras de referencia y el plan de modelos están en
 [estado del arte](docs/estado_del_arte.md).
 
+#### DICOM original de tomógrafo (LIDC-IDRI)
+
+LUNA16 se armó convirtiendo a `.mhd` estudios de LIDC-IDRI. Para probar el lector DICOM con los
+archivos tal como salieron del tomógrafo, se descargaron de TCIA los DICOM originales de los 89
+estudios del subconjunto 0: 22 870 cortes, 12 GB.
+
+| Comprobación | Resultado |
+|---|---|
+| Tomógrafos | 59 GE, 16 Philips y 14 Siemens, de 11 modelos; cortes de 0,6 a 2,5 mm |
+| Volumen leído desde DICOM frente al `.mhd` | 89 de 89 idénticos: mismas HU vóxel por vóxel, mismo origen y orientación |
+| Detecciones | Iguales en 88 de 89 estudios, con la posición a menos de 0,001 mm. En el otro falta una detección de puntaje 0,02, justo en el umbral; como el volumen es idéntico, viene de la variación numérica de la GPU |
+| CPM | El mismo: 0,747 sin corregir y **0,915** corregido, con la misma curva FROC e intervalos |
+
+Las 89 series vienen sin comprimir, así que falta probar DICOM comprimido. TCIA reemplaza los
+datos personales por valores ficticios, pero esos campos siguen presentes: fuera del hospital
+el panel los bloquea, como está previsto.
+
 ## Panel
 
 Un panel de Streamlit lee `outputs/` y se actualiza solo. Tiene tres páginas:
@@ -186,7 +204,9 @@ LNDB/trainset_csv/trainNodules_gt.csv, trainFolds.csv
 ```
 
 Fuentes: [LUNA16](https://luna16.grand-challenge.org/) y
-[LNDb](https://zenodo.org/records/8348419), ambas con licencia CC BY 4.0 en Zenodo.
+[LNDb](https://zenodo.org/records/8348419), ambas con licencia CC BY 4.0 en Zenodo. Para la
+prueba con DICOM original, [LIDC-IDRI](https://doi.org/10.7937/K9/TCIA.2015.LO9QL9SX) en TCIA,
+con licencia CC BY 3.0.
 
 Los archivos auxiliares (folds oficiales de LUNA16, script de evaluación, máscaras de LNDb y el
 detector preentrenado de MONAI) se descargan y verifican con:
@@ -199,6 +219,22 @@ python scripts\descargar_externos.py data\external
 tar -xf data\external\luna16\evaluationScript.zip -C data\external\luna16
 tar -xf data\external\lndb\masks.rar -C data\external\lndb
 ```
+
+<details>
+<summary>DICOM original de LIDC-IDRI (opcional, unos 12 GB)</summary>
+
+```powershell
+# PowerShell. Descarga de TCIA los DICOM del subconjunto 0 en data\lidc_idri (se puede retomar)
+python scripts\descargar_lidc.py --fold 0
+
+# Detector leyendo el DICOM en lugar del .mhd
+python scripts\evaluar_detector.py --root "D:\ruta\a\los\datos" --fold 0 --dicom data\lidc_idri --out outputs\detector\monai_dicom_fold0
+
+# Compara cada serie con su .mhd y las detecciones de las dos corridas
+python scripts\comparar_dicom.py --root "D:\ruta\a\los\datos" --corridas outputs\detector\monai_fold0 outputs\detector\monai_dicom_fold0
+```
+
+</details>
 
 ### Instalación y pruebas
 
@@ -420,7 +456,9 @@ hospital. Ver [reglas para datos clínicos](docs/datos_clinicos.md).
   el CPM (ver [estado del arte](docs/estado_del_arte.md)).
 - [ ] Entrenar el detector propio con LUNA16 y LNDb en una GPU de 24 GB o más (el código está
   listo y probado) y, en la fase 4, afinarlo con estudios del hospital.
-- [ ] Probar el lector DICOM con estudios reales de tomógrafo, incluidos los comprimidos.
+- [x] Probar el lector DICOM con estudios reales de tomógrafo: 89 series de LIDC-IDRI, idénticas
+  a los `.mhd`.
+- [ ] Probar DICOM comprimido (JPEG 2000 o JPEG sin pérdida).
 - [ ] Repetir el detector con la ventana del bundle (512x512x192) en una GPU de 16 GB o más, y
   recalibrar el sesgo para esa configuración.
 - [ ] Probar un modelo fundacional para reducir falsos positivos.
@@ -431,8 +469,20 @@ hospital. Ver [reglas para datos clínicos](docs/datos_clinicos.md).
 - SPIE 11842 (2021), [10.1117/12.2594548](https://doi.org/10.1117/12.2594548)
 - SPIE 11842 (2021), [10.1117/12.2594562](https://doi.org/10.1117/12.2594562)
 
+## Citas de los datos
+
+LIDC-IDRI se cita como pide TCIA:
+
+- Armato III, S. G., et al. (2011). The Lung Image Database Consortium (LIDC) and Image Database
+  Resource Initiative (IDRI): a completed reference database of lung nodules on CT scans.
+  *Medical Physics*, 38(2), 915-931. [10.1118/1.3528204](https://doi.org/10.1118/1.3528204)
+- Datos: [10.7937/K9/TCIA.2015.LO9QL9SX](https://doi.org/10.7937/K9/TCIA.2015.LO9QL9SX)
+- Clark, K., et al. (2013). The Cancer Imaging Archive (TCIA): maintaining and operating a
+  public information repository. *Journal of Digital Imaging*, 26(6), 1045-1057.
+  [10.1007/s10278-013-9622-7](https://doi.org/10.1007/s10278-013-9622-7)
+
 ## Licencia
 
 El código está bajo la [licencia MIT](LICENSE). Los datos y los pesos externos conservan sus
-propias licencias: LUNA16 y LNDb son CC BY 4.0, y el detector preentrenado tiene la licencia de
-su bundle de MONAI. El script oficial de evaluación de LUNA16 no se incluye en el repositorio.
+propias licencias: LUNA16 y LNDb son CC BY 4.0, LIDC-IDRI es CC BY 3.0, y el detector
+preentrenado tiene la licencia de su bundle de MONAI. El script oficial de evaluación de LUNA16 no se incluye en el repositorio.

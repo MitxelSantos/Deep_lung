@@ -31,7 +31,9 @@ evaluación con pacientes ocurren allí. El equipo del hospital necesitará una 
   saltársela.
 - `require_deidentified` rechaza un DICOM que conserve campos de riesgo.
 - El lector de series DICOM (`deeplung.data.dicom`) solo informa los **nombres** de los campos
-  de riesgo que encuentra, nunca sus valores.
+  de riesgo que encuentra, nunca sus valores. Se verificó con los DICOM originales de 89
+  estudios de LIDC-IDRI (GE, Philips y Siemens): da el mismo volumen que los `.mhd` de LUNA16.
+  Falta probarlo con DICOM comprimido.
 - La página «Analizar estudio» del panel se niega a abrir un DICOM con campos de riesgo fuera de
   un equipo marcado con `DEEPLUNG_SITE=hospital`. Dentro del hospital lo abre con un aviso.
 - El panel escucha solo en el propio equipo. Un estudio subido se copia a memoria y su carpeta
