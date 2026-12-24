@@ -72,6 +72,17 @@ def files_in(folder: str | Path) -> list[Path]:
     return sorted(p for p in folder.rglob("*") if p.is_file())
 
 
+def read_folder(folder: str | Path, uid: str | None = None, min_slices: int = 16) -> Volume:
+    """Lee una serie de TC de una carpeta: la del UID pedido o, sin UID, la de más cortes."""
+    series = find_series(files_in(folder))
+    if uid is not None:
+        series = [s for s in series if s.uid == uid]
+    if not series:
+        wanted = " con ese SeriesInstanceUID" if uid else ""
+        raise ValueError(f"No hay una serie de TC{wanted} en {folder}")
+    return read_series(series[0], min_slices)
+
+
 def read_series(series: Series, min_slices: int = 16) -> Volume:
     """Volumen en HU con los cortes ordenados a lo largo de la normal del plano."""
     if series.slices < min_slices:

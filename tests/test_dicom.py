@@ -88,3 +88,14 @@ def test_identified_study_is_blocked_outside_the_hospital(monkeypatch):
     assert message and "PatientName" in message and "Perez" not in message
     monkeypatch.setenv("DEEPLUNG_SITE", "hospital")
     assert analysis.dicom_blocked(found[0]) is None
+
+
+def test_read_folder_picks_the_requested_series(tmp_path):
+    long, short = series_files(n=20), series_files(n=17)
+    for k, buffer in enumerate(long + short):
+        (tmp_path / f"{k:03d}.dcm").write_bytes(buffer.getvalue())
+    short_uid = dicom.find_series(short)[0].uid
+    assert dicom.read_folder(tmp_path).array.shape[0] == 20  # sin UID: la de más cortes
+    assert dicom.read_folder(tmp_path, short_uid).array.shape[0] == 17
+    with pytest.raises(ValueError, match="SeriesInstanceUID"):
+        dicom.read_folder(tmp_path, "1.2.3")

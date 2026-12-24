@@ -65,11 +65,27 @@ def finished_series(out_csv: Path) -> set[str]:
     return done
 
 
-def run_detector(series, root, weights, out_csv, roi, backbone="resnet50"):
+def mhd_reader(folder: Path):
+    """Lee cada estudio como <folder>/<seriesuid>.mhd (LUNA16 y LNDb)."""
+    from deeplung.data.volume import read_mhd
+
+    return lambda uid: read_mhd(folder / f"{uid}.mhd")
+
+
+def dicom_reader(folder: Path):
+    """Lee cada estudio de la carpeta DICOM <folder>/<seriesuid>/ (LIDC-IDRI, de TCIA)."""
+    from deeplung.data.dicom import read_folder
+
+    return lambda uid: read_folder(folder / uid, uid)
+
+
+def run_detector(series, root, weights, out_csv, roi, backbone="resnet50", reader=None):
+    """Corre el detector en cada estudio pendiente; reader(uid) da su volumen (mhd por defecto)."""
     import torch
 
-    from deeplung.data.volume import read_mhd
     from deeplung.detect import detect, load_pretrained
+
+    reader = reader or mhd_reader(root)
 
     done = finished_series(out_csv)
     done_file = out_csv.with_name("done.txt")
@@ -96,7 +112,7 @@ def run_detector(series, root, weights, out_csv, roi, backbone="resnet50"):
         )
         for uid in pending:
             start = time.perf_counter()
-            centers, sizes, scores = detect(detector, read_mhd(root / f"{uid}.mhd"), device)
+            centers, sizes, scores = detect(detector, reader(uid), device)
             for c, s, p in zip(centers, sizes, scores, strict=True):
                 writer.writerow([uid, *np.round(c, 3), *np.round(s, 2), f"{p:.6f}"])
             f.flush()
@@ -157,6 +173,12 @@ def main():
     )
     parser.add_argument("--solo-evaluar", action="store_true")
     parser.add_argument(
+        "--dicom",
+        type=Path,
+        help="leer cada estudio del DICOM original en <carpeta>/<seriesuid>/ en vez del .mhd "
+        "(las series de LIDC-IDRI que baja scripts/descargar_lidc.py)",
+    )
+    parser.add_argument(
         "--series",
         type=Path,
         help="archivo con un seriesuid por línea, para correr solo esos estudios del fold "
@@ -183,11 +205,15 @@ def main():
         "root": str(args.root.resolve()),
         "weights": str(args.weights),
         "red": args.red,
+        "dicom": str(args.dicom.resolve()) if args.dicom else None,
     }
     (args.out / "config.json").write_text(json.dumps(run_info, indent=2), encoding="utf-8")
     if not args.solo_evaluar:
         with keep_awake():  # que Windows no se suspenda en corridas largas
-            run_detector(series, args.root / "LUNA/Data", args.weights, out_csv, args.roi, args.red)
+            reader = dicom_reader(args.dicom) if args.dicom else None
+            run_detector(
+                series, args.root / "LUNA/Data", args.weights, out_csv, args.roi, args.red, reader
+            )
     metrics = {
         "fold": args.fold[0] if len(args.fold) == 1 else args.fold,
         "roi": args.roi,
