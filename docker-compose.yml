@@ -10,6 +10,7 @@
 #   docker compose up panel                         # panel en http://127.0.0.1:8501
 #   $env:PANEL_PUERTO = "8502"; docker compose up panel   # si el 8501 ya está ocupado
 #   docker compose up mlflow                        # corridas en http://127.0.0.1:5000
+#   docker compose up nodo                          # nodo de investigación en 127.0.0.1:11112
 #
 # Los datos se montan solo para lectura. Lo único que se escribe es outputs/.
 
@@ -67,6 +68,29 @@ services:
     command: streamlit run app/streamlit_app.py --server.address=0.0.0.0
     ports:
       - "127.0.0.1:${PANEL_PUERTO:-8501}:8501"  # otro puerto si el 8501 está ocupado
+
+  # Nodo de investigación: recibe TC por la red DICOM (C-STORE) y las analiza en silencio;
+  # no necesita la carpeta de datos, solo los pesos de data/. Dentro escucha en todas sus
+  # interfaces, pero el puerto solo se publica en 127.0.0.1. En el hospital, y solo con el
+  # aval: publicarlo en la IP del nodo, --permitidos con el AE Title del anonimizador que le
+  # reenvía los estudios y el firewall abierto solo para esa IP.
+  nodo:
+    image: deeplung
+    volumes:
+      - ./data:/app/data:ro
+      - ./outputs:/app/outputs
+    tty: true  # para la vista en vivo
+    entrypoint: ["python", "scripts/nodo_investigacion.py", "--direccion", "0.0.0.0"]
+    command: ["--permitidos", "PACS_SIMULADO"]
+    ports:
+      - "127.0.0.1:${NODO_PUERTO:-11112}:11112"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
 
   mlflow:
     image: deeplung

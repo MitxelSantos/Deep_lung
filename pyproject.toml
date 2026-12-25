@@ -20,6 +20,8 @@ panel = ["streamlit>=1.57", "pandas>=2", "pillow>=10", "pydicom>=3", "python-gdc
 dev = ["pytest>=8", "ruff>=0.6"]
 # Registro de corridas; opcional, el código funciona sin él
 tracking = ["mlflow==3.19.0"]
+# Nodo de investigación: recepción de estudios por la red DICOM (licencia MIT)
+nodo = ["pynetdicom>=3.0"]
 
 [project.scripts]
 deeplung = "deeplung.cli:main"

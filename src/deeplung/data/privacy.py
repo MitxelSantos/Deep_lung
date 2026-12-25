@@ -55,6 +55,11 @@ def policy_for(dataset: str) -> DataPolicy:
     return PUBLIC[source]
 
 
+def hospital_site() -> bool:
+    """Si este equipo está marcado como del hospital (DEEPLUNG_SITE=hospital)."""
+    return os.environ.get("DEEPLUNG_SITE") == "hospital"
+
+
 def require_allowed(policy: DataPolicy) -> None:
     """Datos clínicos: solo con aval y en un equipo marcado como del hospital.
 
@@ -65,7 +70,7 @@ def require_allowed(policy: DataPolicy) -> None:
         return
     if not (policy.approval_ref or "").strip():
         raise PrivacyError(f"{policy.dataset}: falta la referencia del aval escrito")
-    if os.environ.get("DEEPLUNG_SITE") != "hospital":
+    if not hospital_site():
         raise PrivacyError(f"{policy.dataset}: solo se puede abrir en un equipo del hospital")
 
 

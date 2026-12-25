@@ -48,6 +48,10 @@ evaluación con pacientes ocurren allí. El equipo del hospital necesitará una 
   de `PatientIdentityRemoved=YES`. El informe da nombres de campos y conteos, nunca valores, UID
   ni rutas (salvo `--mostrar-rutas`), y sirve para el acta. No sustituye la revisión visual del
   texto escrito sobre la imagen.
+- El nodo de investigación (`deeplung.node`, `scripts/nodo_investigacion.py`) rechaza, sin
+  escribirlos, los cortes que conservan campos de riesgo, también en un equipo del hospital,
+  y solo acepta TC en formatos sin pérdida de los AE Title permitidos. Ver «Conexión con el
+  PACS».
 - El panel escucha solo en el propio equipo. Un estudio subido se copia a memoria y su carpeta
   temporal se borra enseguida; no se guarda en disco ni en `outputs/`.
 - Los errores no muestran identificadores ni valores.
@@ -92,3 +96,50 @@ investigación dentro del hospital recibe copias de las TC de tórax, corre el d
 sus resultados sin devolver nada al PACS, al sistema de información ni al radiólogo. Sirve solo
 para medir el rendimiento con estudios del hospital. Requiere las mismas aprobaciones de este
 documento, y la anonimización ocurre antes de que el estudio llegue a ese equipo.
+
+```mermaid
+flowchart LR
+    A["PACS"] -->|"copia de las TC de tórax"| B["Anonimizador<br/>(por ejemplo, CTP de RSNA)"]
+    B -->|"C-STORE"| C["Nodo de investigación"]
+    C --> D["Resultados con seudónimo<br/>en el nodo"]
+    C -.->|"nada vuelve"| A
+```
+
+El prototipo del nodo está en `deeplung.node` y se arranca con `scripts/nodo_investigacion.py`
+(o con el servicio `nodo` de Docker). Se probó solo con estudios públicos de LIDC-IDRI enviados
+desde `scripts/enviar_dicom.py`, un PACS simulado en el mismo equipo: 3 series en cinco formatos
+sin pérdida dieron las mismas detecciones que la corrida de evaluación. Lo que hace:
+
+- **Recibe** por la red DICOM (C-STORE) y responde al C-ECHO, para probar la conexión.
+- **Da una serie por completa** cuando pasan 30 segundos sin cortes nuevos (`--espera`), porque
+  DICOM no avisa cuándo termina una serie. Un corte que llegue después abre otra recepción y su
+  resultado se guarda aparte, sin borrar el anterior.
+- **Analiza de a una serie**, con el mismo lector y el mismo detector del panel, y guarda las
+  detecciones con y sin la corrección de posición.
+- **Retoma lo pendiente** si el nodo se apaga a mitad de una recepción o de un análisis.
+
+Protecciones:
+
+- Solo acepta asociaciones de los AE Title permitidos (`--permitidos`) dirigidas a su propio AE
+  Title. Por defecto escucha solo en el propio equipo (127.0.0.1). En el hospital, además, el
+  firewall debe abrir el puerto solo para la IP del anonimizador.
+- Solo acepta TC (CT Image Storage) en formatos sin pérdida que puede decodificar: sin
+  comprimir, RLE, JPEG sin pérdida, JPEG-LS y JPEG 2000 sin pérdida. Un formato con pérdida se
+  rechaza al negociar la asociación, porque cambia las HU que ve el detector.
+- Rechaza, sin escribirlos en disco, los cortes que conservan campos de riesgo, **también en un
+  equipo del hospital**: el anonimizador va antes del nodo. La única excepción son los conjuntos
+  públicos de `PUBLIC_DICOM_ROOTS`.
+- Acepta sin guardar los localizadores, las capturas secundarias y las imágenes derivadas, para
+  que el PACS no los reintente.
+- Carpetas, archivos, registro y resultados usan un **seudónimo** de 16 caracteres: un HMAC del
+  SeriesInstanceUID con una clave que se crea en el nodo (`clave_seudonimos.txt`) y no debe
+  salir de él. Con la clave, el custodio puede enlazar un resultado con su estudio dentro del
+  hospital; sin ella no se puede.
+- Borra los DICOM recibidos apenas termina el análisis, salvo con `--conservar-dicom`.
+- Los errores inesperados solo registran su tipo, no su mensaje, porque podría llevar un valor.
+- `pynetdicom` se deja en nivel de error: en niveles más detallados escribe el contenido de los
+  DICOM en la consola.
+
+Lo que falta definir con el hospital está en el documento de preguntas para la reunión del
+PACS: el AE Title, la IP y el puerto de cada equipo, qué estudios se reenvían (solo TC de tórax)
+y en qué formato, y quién custodia la clave de los seudónimos.

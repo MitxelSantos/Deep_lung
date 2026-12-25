@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 import tempfile
 import time
@@ -17,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from deeplung.data.privacy import public_dicom_source
+from deeplung.data.privacy import hospital_site, public_dicom_source
 from deeplung.data.volume import Volume, read_mhd, read_mhd_header
 
 # Relativas a la carpeta del proyecto, no a la carpeta desde donde se corre
@@ -177,7 +176,7 @@ def dicom_blocked(series) -> str | None:
     """
     if public_dicom_source(series.uid):
         return None
-    if series.identifiers and os.environ.get("DEEPLUNG_SITE") != "hospital":
+    if series.identifiers and not hospital_site():
         return (
             "Este DICOM conserva campos con datos del paciente ("
             + ", ".join(series.identifiers)
