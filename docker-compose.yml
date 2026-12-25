@@ -73,7 +73,9 @@ services:
   # no necesita la carpeta de datos, solo los pesos de data/. Dentro escucha en todas sus
   # interfaces, pero el puerto solo se publica en 127.0.0.1. En el hospital, y solo con el
   # aval: publicarlo en la IP del nodo, --permitidos con el AE Title del anonimizador que le
-  # reenvía los estudios y el firewall abierto solo para esa IP.
+  # reenvía los estudios y el firewall abierto solo para esa IP. Con TLS: agregar a command
+  # --tls-cert, --tls-clave y --tls-ca-clientes con rutas dentro del contenedor, y montar los
+  # certificados de solo lectura, por ejemplo ./certificados:/app/certificados:ro (fuera de git).
   nodo:
     image: deeplung
     volumes:

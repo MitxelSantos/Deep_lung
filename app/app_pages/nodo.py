@@ -101,7 +101,8 @@ def live() -> None:
         st.success(
             f"Nodo **{status['ae_title']}** activo en el puerto {status['puerto']}. Acepta a "
             f"{', '.join(status['permitidos'])} y da una serie por completa tras "
-            f"{status['espera_s']:.0f} s sin cortes nuevos.",
+            f"{status['espera_s']:.0f} s sin cortes nuevos. Conexión: "
+            f"{status.get('tls', 'sin cifrar')}.",
             icon=":material/lan:",
         )
     elif node.status:

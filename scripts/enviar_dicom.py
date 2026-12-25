@@ -10,6 +10,10 @@ Uso (PowerShell, en la carpeta del proyecto, con el nodo ya corriendo):
     .venv\\Scripts\\python scripts\\enviar_dicom.py --eco
     # Enviar una o varias series
     .venv\\Scripts\\python scripts\\enviar_dicom.py data\\lidc_idri\\<serie> data\\lidc_idri\\<otra>
+    # Con TLS: la autoridad que firmó al nodo y, si el nodo lo exige, el certificado propio
+    # (para probar, scripts\\certificados_prueba.py los crea en outputs\\certificados_prueba)
+    .venv\\Scripts\\python scripts\\enviar_dicom.py --eco --tls-ca <ca.pem> `
+        --tls-cert <cliente.pem> --tls-clave <cliente.key>
 """
 
 from __future__ import annotations
@@ -33,19 +37,37 @@ def main() -> None:
     parser.add_argument("--ae-destino", default=CALLED_AE, help="AE Title del nodo")
     parser.add_argument("--ae-origen", default=SIMULATED_PACS, help="AE Title de este PACS")
     parser.add_argument("--eco", action="store_true", help="solo probar la conexión (C-ECHO)")
+    parser.add_argument("--tls-ca", type=Path, help="autoridad que firmó al nodo: activa TLS")
+    parser.add_argument("--tls-cert", type=Path, help="certificado propio, si el nodo lo exige")
+    parser.add_argument("--tls-clave", type=Path, help="clave privada del certificado propio")
+    parser.add_argument(
+        "--tls-nombre", help="nombre del nodo en su certificado (por defecto, --host)"
+    )
     args = parser.parse_args()
+    if bool(args.tls_cert) != bool(args.tls_clave):
+        parser.error("--tls-cert y --tls-clave van juntos")
+    if args.tls_cert and not args.tls_ca:
+        parser.error("--tls-cert necesita --tls-ca")
     if not args.eco and not args.carpetas:
         parser.error("indica al menos una carpeta, o --eco para probar la conexión")
 
     from deeplung.data.dicom import files_in
     from deeplung.data.privacy import hospital_site
-    from deeplung.node import echo, read_headers, send_files
+    from deeplung.node import client_tls, echo, read_headers, send_files
     from deeplung.progress import console, make_progress
 
     logging.getLogger("pynetdicom").setLevel(logging.ERROR)
     target = f"{args.ae_destino} en {args.host}:{args.puerto}"
+    tls = None
+    if args.tls_ca:
+        try:
+            context = client_tls(args.tls_ca, args.tls_cert, args.tls_clave)
+        except (OSError, ValueError) as error:  # ssl.SSLError deriva de OSError
+            raise SystemExit(f"No pude cargar los certificados TLS: {error}") from None
+        tls = (context, args.tls_nombre or args.host)
+        target += " con TLS"
     if args.eco:
-        ok = echo(args.host, args.puerto, args.ae_destino, args.ae_origen)
+        ok = echo(args.host, args.puerto, args.ae_destino, args.ae_origen, tls=tls)
         console.print(f"C-ECHO a {target}: {'responde' if ok else 'no responde o rechaza'}")
         sys.exit(0 if ok else 1)
 
@@ -73,7 +95,13 @@ def main() -> None:
         task = progress.add_task(f"enviando a {args.ae_destino}", total=len(headers), info="")
         try:
             send_files(
-                headers, args.host, args.puerto, args.ae_destino, args.ae_origen, on_sent=sent
+                headers,
+                args.host,
+                args.puerto,
+                args.ae_destino,
+                args.ae_origen,
+                on_sent=sent,
+                tls=tls,
             )
         except ConnectionError as error:
             raise SystemExit(str(error)) from None

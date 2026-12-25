@@ -124,6 +124,10 @@ Protecciones:
 - Solo acepta asociaciones de los AE Title permitidos (`--permitidos`) dirigidas a su propio AE
   Title. Por defecto escucha solo en el propio equipo (127.0.0.1). En el hospital, además, el
   firewall debe abrir el puerto solo para la IP del anonimizador.
+- **Cifra la conexión con TLS 1.2 o más** si se le dan su certificado y su clave (`--tls-cert`,
+  `--tls-clave`). Con `--tls-ca-clientes` exige además el certificado de quien envía, firmado
+  por esa autoridad: así solo entra el anonimizador, aunque otro equipo copie su AE Title. Si
+  escucha fuera de 127.0.0.1 sin TLS, lo avisa al arrancar.
 - Solo acepta TC (CT Image Storage) en formatos sin pérdida que puede decodificar: sin
   comprimir, RLE, JPEG sin pérdida, JPEG-LS y JPEG 2000 sin pérdida. Un formato con pérdida se
   rechaza al negociar la asociación, porque cambia las HU que ve el detector.
@@ -141,6 +145,31 @@ Protecciones:
 - `pynetdicom` se deja en nivel de error: en niveles más detallados escribe el contenido de los
   DICOM en la consola.
 
+### Certificados TLS en el hospital
+
+Los emite y custodia TI del hospital. Pasos:
+
+1. Usar una autoridad interna del hospital, solo para los equipos de imágenes. Su clave privada
+   no va al nodo ni al anonimizador.
+2. Emitir un certificado para el nodo, con su nombre o su IP en los nombres alternativos (SAN) y
+   uso de autenticación de servidor, y otro para el anonimizador, con uso de autenticación de
+   cliente.
+3. Generar cada clave privada en su propio equipo y dejarla con permisos solo para la cuenta del
+   servicio. Nunca va al repositorio: el `.gitignore` excluye `*.pem`, `*.key`, `*.crt`, `*.p12`,
+   `*.pfx` y `certificados/`.
+4. Arrancar el nodo con `--tls-cert`, `--tls-clave` y `--tls-ca-clientes`, y configurar el
+   anonimizador para enviar por DICOM sobre TLS, confiando en la misma autoridad. El puerto
+   registrado para DICOM sobre TLS es el 2762; el nodo usa el que indique `--puerto`.
+5. Probar con `scripts/enviar_dicom.py --eco` y certificados de la misma autoridad antes de
+   abrir el envío real.
+6. Renovar los certificados antes de que venzan y revocar el de un equipo si su clave se expone.
+
+Se probó en este equipo con certificados de prueba (`scripts/certificados_prueba.py`, válidos
+30 días y sin contraseña, así que no sirven para el hospital). Con TLS y el certificado del PACS
+simulado, una serie de LIDC-IDRI de 109 cortes dio las mismas detecciones que sin cifrar. Las
+pruebas automáticas comprueban que se rechazan las conexiones sin cifrar, sin certificado, con
+un certificado de otra autoridad, hacia un nodo de otra autoridad o con otro nombre de nodo.
+
 Lo que falta definir con el hospital está en el documento de preguntas para la reunión del
 PACS: el AE Title, la IP y el puerto de cada equipo, qué estudios se reenvían (solo TC de tórax)
-y en qué formato, y quién custodia la clave de los seudónimos.
+y en qué formato, si el anonimizador envía por TLS y quién custodia la clave de los seudónimos.

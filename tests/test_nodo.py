@@ -66,16 +66,32 @@ def start(tmp_path):
     def start(folder=None, **options):
         analyzer = options.pop("analyzer", None) or Analyzer()
         correction = options.pop("correction", None)
+        tls = options.pop("tls", None)
         options = {"quiet": 0.0, "min_free_gb": 0} | options
         config = nodo.NodeConfig(folder or tmp_path / "nodo", **options)
         node = nodo.Node(config, analyzer=analyzer, correction=correction)
-        server = node.serve("127.0.0.1", 0)  # puerto libre
+        server = node.serve("127.0.0.1", 0, tls=tls)  # puerto libre
         servers.append(server)
         return node, server.server_address[1], analyzer
 
     yield start
     for server in servers:
         server.shutdown()
+
+
+def load_script(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / f"scripts/{name}.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    return script
+
+
+@pytest.fixture(scope="module")
+def certs(tmp_path_factory):
+    """Autoridad de prueba con los certificados del nodo y del PACS simulado."""
+    pytest.importorskip("cryptography")
+    folder = tmp_path_factory.mktemp("certificados")
+    return load_script("certificados_prueba").make_test_certificates(folder)
 
 
 def send(folder, port, **options):
@@ -244,6 +260,7 @@ def test_the_live_status_for_the_panel_has_only_pseudonyms_and_counts(start, tmp
         time.sleep(0.05)
     status = json.loads(node.status_path.read_text(encoding="utf-8"))
     assert not status["detenido"] and status["puerto"] == port
+    assert status["tls"] == "sin cifrar"
     assert status["pendientes"][0]["serie"] == nodo.pseudonym(node.key, uid)
     assert status["pendientes"][0]["cortes"] == 20
     counts = status["conteos"]
@@ -257,6 +274,46 @@ def test_the_live_status_for_the_panel_has_only_pseudonyms_and_counts(start, tmp
     assert uid not in text and "Perez" not in text
     state = panel.load_node("nodo", root=tmp_path)
     assert not state.alive and state.reception == [(nodo.pseudonym(node.key, uid), 20)]
+
+
+def test_tls_with_client_certificates_receives_the_same_series(start, tmp_path, certs):
+    write_series(tmp_path / "envio")
+    tls = nodo.server_tls(certs["nodo.pem"], certs["nodo.key"], client_ca=certs["ca.pem"])
+    node, port, analyzer = start(tls=tls)
+    client = nodo.client_tls(certs["ca.pem"], certs["cliente.pem"], certs["cliente.key"])
+    assert nodo.echo(port=port, tls=(client, "127.0.0.1"))
+    assert send(tmp_path / "envio", port, tls=(client, "localhost")) == {"aceptado": 20}
+    [result] = node.process_ready()
+    assert result["estado"] == "analizada"
+    expected = dicom.read_folder(tmp_path / "envio")
+    assert np.array_equal(analyzer.volumes[0].array, expected.array)  # TLS no cambia nada
+    node.write_status(port=port)
+    status = json.loads(node.status_path.read_text(encoding="utf-8"))
+    assert status["tls"] == "TLS, con certificado de quien envía"
+
+
+def test_tls_refuses_plain_uncertified_and_foreign_connections(start, tmp_path, certs):
+    other = load_script("certificados_prueba").make_test_certificates(tmp_path / "otra")
+    write_series(tmp_path / "envio")
+    tls = nodo.server_tls(certs["nodo.pem"], certs["nodo.key"], client_ca=certs["ca.pem"])
+    node, port, _ = start(tls=tls)
+    ours = (certs["cliente.pem"], certs["cliente.key"])
+    attempts = {
+        "sin cifrar": None,
+        "sin certificado propio": (nodo.client_tls(certs["ca.pem"]), "127.0.0.1"),
+        "certificado de otra autoridad": (
+            nodo.client_tls(certs["ca.pem"], other["cliente.pem"], other["cliente.key"]),
+            "127.0.0.1",
+        ),
+        "nodo de otra autoridad": (nodo.client_tls(other["ca.pem"], *ours), "127.0.0.1"),
+        "otro nombre de nodo": (nodo.client_tls(certs["ca.pem"], *ours), "otro-equipo"),
+    }
+    for name, attempt in attempts.items():
+        assert not nodo.echo(port=port, tls=attempt), name
+        with pytest.raises(ConnectionError):
+            send(tmp_path / "envio", port, tls=attempt)
+    assert not any(node.reception.iterdir())  # nada llegó a guardarse
+    assert "recibidos" not in node.snapshot()["conteos"]
 
 
 def test_the_sender_script_refuses_identified_studies_outside_the_hospital(start, tmp_path):

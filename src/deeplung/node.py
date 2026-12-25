@@ -26,6 +26,7 @@ import json
 import os
 import secrets
 import shutil
+import ssl
 import threading
 import time
 from collections import Counter, deque
@@ -87,6 +88,41 @@ LOG_FIELDS = [
     "detecciones",
     "detecciones_05",
 ]
+
+
+def server_tls(cert: Path, key: Path, client_ca: Path | None = None) -> ssl.SSLContext:
+    """TLS del nodo (1.2 o más): su certificado y clave.
+
+    Con ``client_ca`` exige además el certificado de quien envía, firmado por esa autoridad:
+    así solo el anonimizador del hospital puede conectarse, aunque alguien copie su AE Title.
+    """
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(cert, key)
+    if client_ca:
+        context.verify_mode = ssl.CERT_REQUIRED
+        context.load_verify_locations(client_ca)
+    return context
+
+
+def client_tls(ca: Path, cert: Path | None = None, key: Path | None = None) -> ssl.SSLContext:
+    """TLS de quien envía: confía solo en la autoridad ``ca`` y comprueba el nombre del nodo.
+
+    ``cert`` y ``key`` son el certificado propio, para un nodo que lo exige.
+    """
+    context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH, cafile=str(ca))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    if cert:
+        context.load_cert_chain(cert, key)
+    return context
+
+
+def tls_mode(context: ssl.SSLContext | None) -> str:
+    if context is None:
+        return "sin cifrar"
+    if context.verify_mode == ssl.CERT_REQUIRED:
+        return "TLS, con certificado de quien envía"
+    return "TLS"
 
 
 def accepted_syntaxes() -> list[UID]:
@@ -183,6 +219,7 @@ class Node:
         self.kept = folder / "conservados"
         self.log = folder / "registro.csv"
         self.status_path = folder / "estado.json"  # para la página «Nodo» del panel
+        self.tls = tls_mode(None)
         for path in (self.reception, self.processing, self.results):
             path.mkdir(parents=True, exist_ok=True)
         self.key = load_key(folder / "clave_seudonimos.txt")
@@ -342,10 +379,19 @@ class Node:
         ae.require_called_aet = True
         return ae
 
-    def serve(self, address: str = "127.0.0.1", port: int = PORT):
-        """Arranca el receptor en otro hilo. Devuelve el servidor (``shutdown()`` lo detiene)."""
+    def serve(
+        self, address: str = "127.0.0.1", port: int = PORT, tls: ssl.SSLContext | None = None
+    ):
+        """Arranca el receptor en otro hilo. Devuelve el servidor (``shutdown()`` lo detiene).
+
+        Con ``tls`` (ver ``server_tls``) solo acepta conexiones cifradas.
+        """
+        self.tls = tls_mode(tls)
         return self.application_entity().start_server(
-            (address, port), block=False, evt_handlers=[(evt.EVT_C_STORE, self.handle_store)]
+            (address, port),
+            block=False,
+            ssl_context=tls,
+            evt_handlers=[(evt.EVT_C_STORE, self.handle_store)],
         )
 
     def snapshot(self) -> dict:
@@ -368,6 +414,7 @@ class Node:
             "permitidos": list(self.config.allowed_callers),
             "espera_s": self.config.quiet,
             "correccion": bool(self.correction),
+            "tls": self.tls,
             "pendientes": [
                 {"serie": key, "cortes": received, "sin_cortes_s": round(idle, 1)}
                 for key, received, idle in snapshot["pendientes"]
@@ -461,18 +508,23 @@ def send_files(
     called_ae: str = CALLED_AE,
     calling_ae: str = SIMULATED_PACS,
     on_sent: Callable[[str], None] | None = None,
+    tls: tuple[ssl.SSLContext, str] | None = None,
 ) -> Counter:
-    """Envía por C-STORE en una sola asociación. Devuelve cuántos cortes tuvieron cada estado."""
+    """Envía por C-STORE en una sola asociación. Devuelve cuántos cortes tuvieron cada estado.
+
+    ``tls`` es (contexto de ``client_tls``, nombre del nodo en su certificado).
+    """
     contexts = sorted({(sop, syntax) for _, sop, syntax, _ in headers})
     if len(contexts) > 128:
         raise ValueError("Demasiadas combinaciones de clase y sintaxis para una asociación")
     ae = AE(ae_title=calling_ae)
     for sop, syntax in contexts:
         ae.add_requested_context(sop, syntax)
-    assoc = ae.associate(host, port, ae_title=called_ae)
+    assoc = ae.associate(host, port, ae_title=called_ae, tls_args=tls)
     if not assoc.is_established:
+        hint = "; revisa los certificados y que los dos usen TLS" if tls else ""
         raise ConnectionError(
-            f"El nodo {called_ae} en {host}:{port} rechazó la asociación o no responde"
+            f"El nodo {called_ae} en {host}:{port} rechazó la asociación o no responde{hint}"
         )
     statuses: Counter = Counter()
     try:
@@ -493,11 +545,17 @@ def send_files(
     return statuses
 
 
-def echo(host: str = "127.0.0.1", port: int = PORT, called_ae=CALLED_AE, calling_ae=SIMULATED_PACS):
+def echo(
+    host: str = "127.0.0.1",
+    port: int = PORT,
+    called_ae=CALLED_AE,
+    calling_ae=SIMULATED_PACS,
+    tls: tuple[ssl.SSLContext, str] | None = None,
+):
     """C-ECHO: True si el nodo acepta la asociación y responde."""
     ae = AE(ae_title=calling_ae)
     ae.add_requested_context(Verification)
-    assoc = ae.associate(host, port, ae_title=called_ae)
+    assoc = ae.associate(host, port, ae_title=called_ae, tls_args=tls)
     if not assoc.is_established:
         return False
     try:

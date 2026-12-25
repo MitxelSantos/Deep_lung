@@ -16,7 +16,9 @@ Prueba en este equipo (PowerShell, en la carpeta del proyecto, con el .venv):
     .venv\\Scripts\\python scripts\\enviar_dicom.py data\\lidc_idri\\<carpeta de la serie>
 
 En el hospital, solo con el aval: --direccion con la IP del nodo, --permitidos con el AE Title
-del anonimizador que le reenvía los estudios y el firewall abierto solo para esa IP.
+del anonimizador que le reenvía los estudios, el firewall abierto solo para esa IP y TLS con
+certificados de la autoridad del hospital (--tls-cert, --tls-clave y --tls-ca-clientes, para
+exigir el certificado del anonimizador). Para probar TLS aquí: scripts/certificados_prueba.py.
 """
 
 from __future__ import annotations
@@ -95,7 +97,18 @@ def main() -> None:
     parser.add_argument("--sin-correccion", action="store_true", help="no corregir la posición")
     parser.add_argument("--roi", type=int, nargs=3, default=[192, 192, 80], help="ventana")
     parser.add_argument("--min-libre-gb", type=float, default=2.0, help="espacio mínimo en disco")
+    parser.add_argument("--tls-cert", type=Path, help="certificado del nodo (PEM): activa TLS")
+    parser.add_argument("--tls-clave", type=Path, help="clave privada del certificado del nodo")
+    parser.add_argument(
+        "--tls-ca-clientes",
+        type=Path,
+        help="autoridad que firma a quienes envían: exige su certificado (TLS mutuo)",
+    )
     args = parser.parse_args()
+    if bool(args.tls_cert) != bool(args.tls_clave):
+        parser.error("--tls-cert y --tls-clave van juntos")
+    if args.tls_ca_clientes and not args.tls_cert:
+        parser.error("--tls-ca-clientes necesita --tls-cert y --tls-clave")
     for title in (args.ae, *args.permitidos):
         if not 0 < len(title) <= 16:
             parser.error(f"«{title}»: un AE Title tiene de 1 a 16 caracteres")
@@ -103,7 +116,7 @@ def main() -> None:
     from rich.live import Live
 
     from deeplung import analysis
-    from deeplung.node import Node, NodeConfig, accepted_syntaxes, analyze_files
+    from deeplung.node import Node, NodeConfig, accepted_syntaxes, analyze_files, server_tls
     from deeplung.progress import console, keep_awake
 
     # MONAI importa MLflow, que si no imprime un aviso para asistentes de código
@@ -132,7 +145,13 @@ def main() -> None:
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, stop)
-    server = node.serve(args.direccion, args.puerto)
+    tls = None
+    if args.tls_cert:
+        try:
+            tls = server_tls(args.tls_cert, args.tls_clave, args.tls_ca_clientes)
+        except (OSError, ValueError) as error:  # ssl.SSLError deriva de OSError
+            raise SystemExit(f"No pude cargar los certificados TLS: {error}") from None
+    server = node.serve(args.direccion, args.puerto, tls=tls)
     stop_status = node.start_status(port=args.puerto)  # lo lee la página «Nodo» del panel
     console.print(
         f"[bold]Nodo {args.ae}[/] escuchando en {args.direccion}:{args.puerto}; acepta a "
@@ -140,8 +159,14 @@ def main() -> None:
         f"Formatos sin pérdida aceptados: {len(accepted_syntaxes())}. Serie completa tras "
         f"{args.espera:.0f} s sin cortes. Corrección de posición: "
         f"{'sí' if correction else 'no'}. Rechaza estudios sin anonimizar.\n"
+        f"Conexión: {node.tls}.\n"
         f"Resultados en {args.carpeta}. Ctrl+C para detener."
     )
+    if tls is None and args.direccion != "127.0.0.1":
+        console.print(
+            "[yellow]Escucha en la red sin cifrar: en el hospital usa --tls-cert, --tls-clave "
+            "y --tls-ca-clientes.[/]"
+        )
     try:
         with (
             keep_awake(),
