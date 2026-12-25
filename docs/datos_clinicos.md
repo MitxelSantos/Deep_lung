@@ -95,7 +95,9 @@ La integración futura con el PACS del hospital empezaría en **modo silencioso*
 investigación dentro del hospital recibe copias de las TC de tórax, corre el detector y guarda
 sus resultados sin devolver nada al PACS, al sistema de información ni al radiólogo. Sirve solo
 para medir el rendimiento con estudios del hospital. Requiere las mismas aprobaciones de este
-documento, y la anonimización ocurre antes de que el estudio llegue a ese equipo.
+documento, y la anonimización ocurre antes de que el estudio llegue a ese equipo. Como recibe
+los estudios a medida que se toman, esa parte del estudio sería prospectiva: se pide al comité
+como enmienda, después del aval de un estudio retrospectivo con estudios ya tomados.
 
 ```mermaid
 flowchart LR

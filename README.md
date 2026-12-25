@@ -549,7 +549,8 @@ python scripts\verificar_anonimizacion.py D:\anonimizados --raiz 1.2.826.0.1.368
   a los `.mhd`.
 - [x] Probar DICOM comprimido: RLE, JPEG sin pérdida, JPEG-LS y JPEG 2000 dan el mismo volumen.
 - [x] Prototipo del nodo de investigación en modo silencioso, probado con un PACS simulado.
-- [ ] Conectar el nodo en el hospital, detrás del anonimizador, solo con el aval.
+- [ ] Conectar el nodo en el hospital, detrás del anonimizador, solo con el aval de una enmienda
+  al estudio retrospectivo, porque recibir estudios a medida que se toman es prospectivo.
 - [ ] Repetir el detector con la ventana del bundle (512x512x192) en una GPU de 16 GB o más, y
   recalibrar el sesgo para esa configuración.
 - [ ] Probar un modelo fundacional para reducir falsos positivos.
