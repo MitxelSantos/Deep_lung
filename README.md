@@ -470,6 +470,17 @@ ocurrirá con aprobación del comité de ética, con los estudios anonimizados d
 sin que salgan de él. El código impide abrir datos clínicos fuera de un equipo marcado como del
 hospital. Ver [reglas para datos clínicos](docs/datos_clinicos.md).
 
+Para esa fase, `scripts/verificar_anonimizacion.py` revisa una carpeta ya anonimizada y entrega
+un informe sin valores: campos de identidad o privados, UID sin regenerar y series que no son
+axiales originales. Probado con las 89 series de LIDC-IDRI: TCIA regeneró todos los UID, pero
+dejó campos con valores ficticios (fechas, PatientID), así que bajo las reglas del hospital las
+89 quedarían rechazadas hasta quitarlos.
+
+```powershell
+# PowerShell, en el equipo del hospital. --raiz: la que el anonimizador usa para los UID nuevos
+python scripts\verificar_anonimizacion.py D:\anonimizados --raiz 1.2.826.0.1.3680043.8.498 --informe D:\actas\verificacion.json
+```
+
 ## Pendiente
 
 - [x] Reentrenar la ResNet29 con los falsos positivos del detector como negativos: no mejora

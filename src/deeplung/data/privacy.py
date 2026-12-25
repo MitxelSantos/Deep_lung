@@ -101,6 +101,85 @@ def remaining_identifiers(dataset) -> list[str]:
     return sorted(found)
 
 
+# Texto libre que puede traer nombres: la verificación lo lista para revisarlo a mano.
+FREE_TEXT_KEYWORDS = frozenset(
+    """
+    StudyDescription SeriesDescription ProtocolName RequestedProcedureDescription
+    PerformedProcedureStepDescription
+    """.split()
+)
+STANDARD_UID_ROOT = "1.2.840.10008."  # UID que define la norma DICOM: clases, sintaxis
+SECONDARY_CAPTURE = "1.2.840.10008.5.1.4.1.1.7"
+
+
+def _roots(allowed_roots) -> tuple[str, ...]:
+    """Raíces terminadas en punto, para que «1.2.3» no acepte «1.2.34...»."""
+    return tuple(r if r.endswith(".") else r + "." for r in allowed_roots)
+
+
+def unregenerated_uids(dataset, allowed_roots) -> list[str]:
+    """Campos UID que no empiezan con una raíz permitida: nombres de campos, nunca valores.
+
+    Tras anonimizar, los UID de estudio, serie, imagen y marco de referencia deben ser nuevos,
+    creados con la raíz del anonimizador. Los UID de la norma (1.2.840.10008.) no identifican
+    a nadie y se aceptan. ImplementationClassUID solo identifica el programa y no se revisa.
+    """
+    roots = _roots(allowed_roots)
+    elements = list(dataset.iterall())
+    meta = getattr(dataset, "file_meta", None)
+    if meta is not None and "MediaStorageSOPInstanceUID" in meta:
+        elements.append(meta["MediaStorageSOPInstanceUID"])
+    found = set()
+    for element in elements:
+        if element.VR != "UI" or _is_empty(element.value):
+            continue
+        values = [element.value] if isinstance(element.value, str) else list(element.value)
+        for value in values:
+            uid = str(value)
+            if uid.startswith(STANDARD_UID_ROOT) or uid.startswith(roots):
+                continue
+            found.add("UID privado" if element.tag.is_private else element.keyword or "UID")
+    return sorted(found)
+
+
+def series_exclusion(dataset) -> list[str]:
+    """Motivos por los que una imagen no es de una serie axial original de TC."""
+    reasons = []
+    if str(dataset.get("Modality", "")) != "CT":
+        reasons.append("no es TC")
+    if str(dataset.get("SOPClassUID", "")) == SECONDARY_CAPTURE:
+        reasons.append("captura secundaria")
+    value = dataset.get("ImageType") or []
+    image_type = [str(v).upper() for v in ([value] if isinstance(value, str) else value)]
+    if "LOCALIZER" in image_type:
+        reasons.append("localizador")
+    elif image_type and image_type[0] != "ORIGINAL":
+        reasons.append("imagen derivada")
+    return reasons
+
+
+def audit_dataset(dataset, allowed_roots) -> dict[str, list[str]]:
+    """Revisión de un DICOM que ya debería estar anonimizado. Solo nombres, nunca valores.
+
+    «identidad», «uid» y «serie» lo rechazan; «avisos» se revisa a mano. No sustituye la
+    revisión visual del texto escrito sobre la imagen que pide el protocolo.
+    """
+    warnings = []
+    if str(dataset.get("PatientIdentityRemoved", "")).upper() != "YES":
+        warnings.append("sin PatientIdentityRemoved=YES")
+    warnings += [
+        f"texto libre: {e.keyword}"
+        for e in dataset.iterall()
+        if e.keyword in FREE_TEXT_KEYWORDS and not _is_empty(e.value)
+    ]
+    return {
+        "identidad": remaining_identifiers(dataset),
+        "uid": unregenerated_uids(dataset, allowed_roots),
+        "serie": series_exclusion(dataset),
+        "avisos": sorted(set(warnings)),
+    }
+
+
 def require_deidentified(dataset) -> None:
     fields = remaining_identifiers(dataset)
     if fields:

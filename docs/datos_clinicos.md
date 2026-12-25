@@ -41,6 +41,13 @@ evaluación con pacientes ocurren allí. El equipo del hospital necesitará una 
   LIDC-IDRI. Se reconocen por la raíz de su SeriesInstanceUID (`PUBLIC_DICOM_ROOTS` en
   `data/privacy.py`), que un estudio del hospital nunca lleva. Sus campos traen valores
   ficticios.
+- `scripts/verificar_anonimizacion.py` es la segunda revisión que corre el custodio sobre una
+  carpeta ya anonimizada, dentro del hospital. Rechaza una serie si conserva campos de identidad
+  o privados, si tiene UID sin regenerar (que no empiezan con la raíz del anonimizador, `--raiz`)
+  o si no es una serie axial original de TC. Lista para revisar a mano el texto libre y la falta
+  de `PatientIdentityRemoved=YES`. El informe da nombres de campos y conteos, nunca valores, UID
+  ni rutas (salvo `--mostrar-rutas`), y sirve para el acta. No sustituye la revisión visual del
+  texto escrito sobre la imagen.
 - El panel escucha solo en el propio equipo. Un estudio subido se copia a memoria y su carpeta
   temporal se borra enseguida; no se guarda en disco ni en `outputs/`.
 - Los errores no muestran identificadores ni valores.
