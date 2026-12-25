@@ -169,7 +169,7 @@ Un panel de Streamlit lee `outputs/` y se actualiza solo. Tiene tres páginas:
 
 | Página | Qué muestra |
 |---|---|
-| **Analizar estudio** | Corre el detector con la corrección sobre un estudio nuevo (un `.mhd` o una carpeta DICOM, por ruta o subido) y muestra los candidatos en el visor |
+| **Analizar estudio** | Corre el detector con la corrección sobre un estudio nuevo (un `.mhd` o una carpeta DICOM, por ruta o subido) y muestra los candidatos en el visor. El análisis corre en segundo plano: se puede cambiar de pestaña y el resultado espera |
 | **Evaluación del detector** | Estudios hechos, tiempo restante, FROC y CPM, sensibilidad por tamaño y un visor con los nódulos anotados y las detecciones |
 | **Entrenamiento** | Curvas de pérdida y AUC por época y fold, y la comparación entre corridas |
 

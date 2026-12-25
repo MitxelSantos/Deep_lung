@@ -10,7 +10,9 @@ import hashlib
 import json
 import shutil
 import tempfile
+import threading
 import time
+import traceback
 from pathlib import Path
 
 import numpy as np
@@ -118,6 +120,71 @@ def run_detection(volume: Volume, weights: Path | None = None, roi=(192, 192, 80
     return table.sort_values("probability", ascending=False, ignore_index=True), (
         time.perf_counter() - start
     )
+
+
+# Una sola detección a la vez en este proceso, aunque haya varias pestañas del navegador
+# abiertas: dos a la vez no caben en la GPU de 4 GB ni en la RAM libre.
+_DETECTOR_LOCK = threading.Lock()
+
+
+class AnalysisJob:
+    """Lee un estudio y corre el detector en un hilo aparte de la página.
+
+    Streamlit corta la ejecución de una página cuando se cambia de pestaña; este hilo sigue y
+    la página toma el resultado al volver. Por eso aquí no se llama a funciones de Streamlit.
+    ``load`` es una función sin argumentos que devuelve el volumen.
+    """
+
+    def __init__(self, study_id: str, label: str, load):
+        self.study_id = study_id
+        self.label = label
+        self.stage = "en cola"
+        self.result: dict | None = None
+        self.error: str | None = None
+        self.seen = False  # la página ya mostró el resultado
+        self.notified = False  # ya se avisó en otra pestaña que terminó
+        self._start = time.monotonic()
+        self._end: float | None = None
+        self._thread = threading.Thread(
+            target=self._run, args=(load,), name="deeplung-analisis", daemon=True
+        )
+        self._thread.start()
+
+    @property
+    def done(self) -> bool:
+        return not self._thread.is_alive()
+
+    def elapsed(self) -> float:
+        end = time.monotonic() if self._end is None else self._end
+        return end - self._start
+
+    def wait(self, timeout: float | None = None) -> bool:
+        """Espera a que termine; devuelve si terminó."""
+        self._thread.join(timeout)
+        return self.done
+
+    def _run(self, load) -> None:
+        try:
+            if _DETECTOR_LOCK.locked():
+                self.stage = "esperando a que termine otro análisis"
+            with _DETECTOR_LOCK:
+                self.stage = "leyendo el volumen"
+                volume = load()
+                self.stage = "buscando nódulos"
+                detections, seconds = run_detection(volume)
+            self.result = {
+                "id": self.study_id,
+                "volume": volume,
+                "raw": detections,
+                "seconds": seconds,
+            }
+        except (ValueError, FileNotFoundError, KeyError) as error:
+            self.error = str(error)
+        except Exception as error:  # en un hilo, un error sin atrapar no llegaría a la página
+            traceback.print_exc()
+            self.error = f"Error inesperado ({type(error).__name__}): {error}"
+        finally:
+            self._end = time.monotonic()
 
 
 def detection_marks(detections: pd.DataFrame) -> list[dict]:

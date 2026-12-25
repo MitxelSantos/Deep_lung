@@ -108,6 +108,14 @@ def metrics(at: AppTest) -> dict[str, str]:
     return {m.label: m.value for m in at.metric}
 
 
+def finish_analysis(at: AppTest) -> AppTest:
+    """El análisis corre en un hilo aparte: espera a que termine y recarga la página."""
+    assert at.session_state["analysis_job"].wait(30)
+    at.run()
+    assert not at.exception, at.exception
+    return at
+
+
 def test_detector_page_without_runs(outputs):
     at = run_app("app_pages/detector.py")
     assert at.info[0].value.startswith("Corre scripts")
@@ -223,7 +231,7 @@ def test_analyze_page_with_local_path(outputs, tmp_path, monkeypatch):
 
     at.text_input(key="analyze_path").set_value(str(tmp_path / f"datos/LUNA/Data/{UID}.mhd")).run()
     at.button(key="analyze_go").click().run()
-    assert not at.exception, at.exception
+    finish_analysis(at)
     assert calls == [(40, 64, 64)]
     assert metrics(at)["Detecciones mostradas"] == "1 de 2"  # umbral 0,5
     assert len(at.image) == 2
@@ -237,7 +245,7 @@ def test_analyze_page_with_local_path(outputs, tmp_path, monkeypatch):
     at.button(key="analyze_new").click().run()  # empezar con otro estudio
     assert not at.exception, at.exception
     assert at.text_input(key="analyze_path").value == ""
-    assert "analysis" not in at.session_state  # libera el volumen anterior
+    assert "analysis_job" not in at.session_state  # libera el volumen anterior
     assert at.session_state["analyze_round"] == 1  # los cargadores quedan vacíos
     assert not at.metric and not at.button
 
@@ -246,7 +254,7 @@ def test_analyze_page_rejects_a_wrong_path(outputs, tmp_path):
     at = run_app("app_pages/analizar.py")
     at.text_input(key="analyze_path").set_value(str(tmp_path / "no_existe.mhd")).run()
     at.button(key="analyze_go").click().run()
-    assert not at.exception
+    finish_analysis(at)
     assert "No existe" in at.error[0].value
 
 
@@ -293,13 +301,52 @@ def test_analyze_page_with_a_dicom_folder(outputs, tmp_path, monkeypatch):
     at.text_input(key="analyze_path").set_value(str(tmp_path / "anonimo")).run()
     assert "Tórax · 20 cortes" in at.selectbox[0].options[0]
     at.button(key="analyze_go").click().run()
-    assert not at.exception, at.exception
+    finish_analysis(at)
     assert metrics(at)["Detecciones mostradas"] == "1 de 1"
     assert len(at.image) == 2
 
     at.text_input(key="analyze_path").set_value(str(tmp_path / "con_nombre")).run()
     assert "PatientName" in at.error[0].value and "Perez" not in at.error[0].value
     assert not any(b.key == "analyze_go" for b in at.button)
+
+
+def test_analysis_keeps_running_when_switching_pages(outputs, tmp_path, monkeypatch):
+    """Cambiar de pestaña no detiene el análisis: sigue en un hilo y el resultado espera."""
+    import threading
+
+    from deeplung import analysis
+
+    write_study(tmp_path / "datos")
+    found = pd.DataFrame([[32.0, 32.0, 20.0, 6.0, 6.0, 6.0, 0.95]], columns=analysis.COLUMNS)
+    release, calls = threading.Event(), []
+
+    def slow_detection(volume):
+        calls.append(volume.array.shape)
+        assert release.wait(30)
+        return found, 90.0
+
+    monkeypatch.setattr(analysis, "run_detection", slow_detection)
+    at = run_app("app_pages/analizar.py")
+    at.text_input(key="analyze_path").set_value(str(tmp_path / f"datos/LUNA/Data/{UID}.mhd")).run()
+    at.button(key="analyze_go").click().run()
+    assert not at.exception, at.exception
+    assert not at.metric  # todavía analizando
+
+    at.switch_page("app_pages/detector.py").run()  # otra pestaña mientras analiza
+    assert not at.exception, at.exception
+    assert any("en segundo plano" in info.value for info in at.info)
+    release.set()
+    assert at.session_state["analysis_job"].wait(30)
+    at.run()
+    assert any("Terminó el análisis" in done.value for done in at.success)
+
+    at.switch_page("app_pages/analizar.py").run()
+    assert not at.exception, at.exception
+    assert at.text_input(key="analyze_path").value.endswith(".mhd")  # la ruta se conserva
+    assert metrics(at)["Detecciones mostradas"] == "1 de 1"
+    assert calls == [(40, 64, 64)]  # una sola vez, sin repetir el análisis
+    at.switch_page("app_pages/detector.py").run()
+    assert not any("Terminó el análisis" in done.value for done in at.success)  # ya se vio
 
 
 def test_go_to_options_with_the_same_text_can_all_be_picked(outputs, tmp_path):

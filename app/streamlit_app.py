@@ -17,18 +17,44 @@ if recarga.reload_if_changed():
 
 st.set_page_config(page_title="deep-lung", page_icon=":material/pulmonology:", layout="wide")
 
+analyze_page = st.Page(
+    "app_pages/analizar.py",
+    title="Analizar estudio",
+    icon=":material/biotech:",
+    help=(
+        "Corre el detector sobre un estudio nuevo (.mhd o carpeta DICOM) en este equipo y "
+        "muestra los candidatos. Solo para investigación."
+    ),
+)
+
+
+@st.fragment(run_every="3s")
+def analysis_notice():
+    """En las otras pestañas: el análisis sigue en segundo plano, o ya terminó."""
+    job = st.session_state.get("analysis_job")
+    if job is None or job.seen:
+        return
+    if not job.done:
+        st.info(
+            f"Analizando **{job.label}** en segundo plano: {job.stage} ({job.elapsed():.0f} s).",
+            icon=":material/hourglass_top:",
+        )
+        return
+    if not job.notified:
+        job.notified = True
+        st.toast("Terminó el análisis del estudio", icon=":material/task_alt:")
+    with st.container(horizontal=True, vertical_alignment="center"):
+        if job.error:
+            st.warning(f"No se pudo analizar **{job.label}**.", icon=":material/error:")
+        else:
+            st.success(f"Terminó el análisis de **{job.label}**.", icon=":material/task_alt:")
+        st.page_link(analyze_page, label="Ver el resultado", icon=":material/arrow_forward:")
+
+
 page = st.navigation(
     [
         # Primero el uso del panel; después el seguimiento del trabajo
-        st.Page(
-            "app_pages/analizar.py",
-            title="Analizar estudio",
-            icon=":material/biotech:",
-            help=(
-                "Corre el detector sobre un estudio nuevo (.mhd o carpeta DICOM) en este "
-                "equipo y muestra los candidatos. Solo para investigación."
-            ),
-        ),
+        analyze_page,
         st.Page(
             "app_pages/detector.py",
             title="Evaluación del detector",
@@ -51,4 +77,6 @@ page = st.navigation(
     position="top",
 )
 st.title(page.title, icon=page.icon, anchor=False)
+if page.title != analyze_page.title and "analysis_job" in st.session_state:
+    analysis_notice()
 page.run()
