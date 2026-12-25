@@ -5,6 +5,7 @@ sintético pequeño (.mhd y .raw), y apunta el panel a ellos.
 """
 
 import json
+import time
 from pathlib import Path
 
 import numpy as np
@@ -82,12 +83,62 @@ def write_training_run(outputs: Path) -> None:
     (run / "metrics.json").write_text(json.dumps(metrics))
 
 
+def write_node(outputs: Path, alive: bool) -> None:
+    """Carpeta de un nodo con dos análisis (uno con error) y una serie en recepción."""
+    node = outputs / "nodo"
+    (node / "resultados").mkdir(parents=True)
+    (node / "recepcion/abc123").mkdir(parents=True)
+    for k in range(3):
+        (node / f"recepcion/abc123/{k}.dcm").write_bytes(b"")
+    (node / "registro.csv").write_text(
+        "completada,seudonimo,cortes,estado,motivo,segundos,detecciones,detecciones_05\n"
+        "2026-12-25T08:00:00-05:00,s2,50,error,el lector falló,3.0,0,0\n"
+        "2026-12-25T08:05:00-05:00,s1,100,analizada,,90.0,2,1\n",
+        encoding="utf-8",
+    )
+    found = [
+        {"coordX": 1, "coordY": 2, "coordZ": 3, "sizeX": 5, "sizeY": 5, "sizeZ": 5},
+        {"coordX": 4, "coordY": 5, "coordZ": 6, "sizeX": 4, "sizeY": 4, "sizeZ": 4},
+    ]
+    found[0]["probability"], found[1]["probability"] = 0.9, 0.2
+    result = {
+        "seudonimo": "s1",
+        "completada": "2026-12-25T08:05:00-05:00",
+        "cortes": 100,
+        "sintaxis": ["RLE Lossless"],
+        "estado": "analizada",
+        "motivo": "",
+        "fabricante": "GE",
+        "modelo": "LightSpeed",
+        "espaciado_mm": [0.7, 0.7, 1.25],
+        "correccion": True,
+        "detecciones": found,
+        "segundos": 90.0,
+    }
+    (node / "resultados/s1.json").write_text(json.dumps(result), encoding="utf-8")
+    if alive:
+        status = {
+            "actualizado": time.time(),
+            "detenido": False,
+            "ae_title": "DEEPLUNG",
+            "puerto": 11112,
+            "permitidos": ["PACS_SIMULADO"],
+            "espera_s": 30.0,
+            "correccion": True,
+            "pendientes": [{"serie": "abc123", "cortes": 3, "sin_cortes_s": 4.0}],
+            "analizando": {"serie": "s3", "desde_s": 12.0},
+            "conteos": {"recibidos": 153, "rechazados (conserva datos del paciente)": 40},
+        }
+        (node / "estado.json").write_text(json.dumps(status), encoding="utf-8")
+
+
 @pytest.fixture
 def outputs(tmp_path, monkeypatch):
     """Apunta el panel a una carpeta temporal vacía y limpia sus cachés."""
     monkeypatch.setattr(panel, "RUNS", tmp_path / "outputs/runs")
     monkeypatch.setattr(panel, "DETECTOR", tmp_path / "outputs/detector")
     monkeypatch.setattr(panel, "ANNOTATIONS", tmp_path / "annotations")
+    monkeypatch.setattr(panel, "OUTPUTS", tmp_path / "outputs")
     monkeypatch.delenv("DEEPLUNG_DATOS", raising=False)
     st.cache_data.clear()
     st.cache_resource.clear()
@@ -360,6 +411,37 @@ def test_go_to_options_with_the_same_text_can_all_be_picked(outputs, tmp_path):
     assert len(set(options)) == len(options) == 4
     at.pills[0].set_value(2).run()
     assert at.pills[0].value == 2
+
+
+def test_node_page_without_a_node_says_how_to_start_it(outputs):
+    at = run_app("app_pages/nodo.py")
+    assert "Todavía no hay un nodo" in at.info[0].title
+
+
+def test_node_page_shows_a_running_node(outputs):
+    write_node(outputs, alive=True)
+    at = run_app("app_pages/nodo.py")
+    assert "DEEPLUNG" in at.success[0].value and "activo" in at.success[0].value
+    shown = metrics(at)
+    assert shown["Series analizadas"] == "1" and shown["Con error"] == "1"
+    assert shown["Cortes rechazados"] == "40"
+    assert any("Analizando la serie **s3**" in info.value for info in at.info)
+    reception, reasons, results, detail = (d.value for d in at.dataframe)
+    assert reception["serie"].tolist() == ["abc123"]
+    assert reasons["cortes"].tolist() == [40]
+    assert results["seudonimo"].tolist() == ["s1", "s2"]  # lo más reciente primero
+    assert detail["puntaje"].tolist() == [0.9, 0.2]  # detalle del más reciente
+    assert any("LightSpeed" in c.value for c in at.caption)
+
+
+def test_node_page_shows_what_a_stopped_node_left_on_disk(outputs):
+    write_node(outputs, alive=False)
+    at = run_app("app_pages/nodo.py")
+    assert "versión anterior del nodo" in at.info[0].value
+    assert metrics(at)["Cortes rechazados"] == "-"
+    reception = at.dataframe[0].value
+    assert reception.values.tolist() == [["abc123", 3]]
+    assert any("al volver a arrancar el nodo" in c.value for c in at.caption)
 
 
 def test_first_tab_is_analyze(outputs):

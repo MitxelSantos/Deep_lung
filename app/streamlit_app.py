@@ -56,6 +56,15 @@ page = st.navigation(
         # Primero el uso del panel; después el seguimiento del trabajo
         analyze_page,
         st.Page(
+            "app_pages/nodo.py",
+            title="Nodo de investigación",
+            icon=":material/lan:",
+            help=(
+                "Lo que el nodo recibe por la red DICOM en modo silencioso, lo que analiza y "
+                "sus resultados, en vivo. Solo seudónimos y conteos."
+            ),
+        ),
+        st.Page(
             "app_pages/detector.py",
             title="Evaluación del detector",
             icon=":material/radar:",

@@ -133,6 +133,7 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, stop)
     server = node.serve(args.direccion, args.puerto)
+    stop_status = node.start_status(port=args.puerto)  # lo lee la página «Nodo» del panel
     console.print(
         f"[bold]Nodo {args.ae}[/] escuchando en {args.direccion}:{args.puerto}; acepta a "
         f"{', '.join(args.permitidos)}.\n"
@@ -153,6 +154,7 @@ def main() -> None:
         console.print("Nodo detenido. Lo que quedó pendiente se analiza al volver a arrancarlo.")
     finally:
         server.shutdown()
+        stop_status()
 
 
 if __name__ == "__main__":

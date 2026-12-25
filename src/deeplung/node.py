@@ -23,6 +23,7 @@ import csv
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import shutil
 import threading
@@ -181,6 +182,7 @@ class Node:
         self.results = folder / "resultados"
         self.kept = folder / "conservados"
         self.log = folder / "registro.csv"
+        self.status_path = folder / "estado.json"  # para la página «Nodo» del panel
         for path in (self.reception, self.processing, self.results):
             path.mkdir(parents=True, exist_ok=True)
         self.key = load_key(folder / "clave_seudonimos.txt")
@@ -353,6 +355,56 @@ class Node:
             counts = dict(self.counts)
         current = (self.current[0], now - self.current[1]) if self.current else None
         return {"pendientes": pending, "analizando": current, "conteos": counts}
+
+    def write_status(self, *, port: int | None = None, stopped: bool = False) -> None:
+        """Estado en vivo en estado.json, para el panel. Solo seudónimos y conteos."""
+        snapshot = self.snapshot()
+        current = snapshot["analizando"]
+        status = {
+            "actualizado": time.time(),
+            "detenido": stopped,
+            "ae_title": self.config.ae_title,
+            "puerto": port,
+            "permitidos": list(self.config.allowed_callers),
+            "espera_s": self.config.quiet,
+            "correccion": bool(self.correction),
+            "pendientes": [
+                {"serie": key, "cortes": received, "sin_cortes_s": round(idle, 1)}
+                for key, received, idle in snapshot["pendientes"]
+            ],
+            "analizando": None
+            if current is None
+            else {"serie": current[0], "desde_s": round(current[1], 1)},
+            "conteos": snapshot["conteos"],
+        }
+        partial = self.status_path.with_suffix(".tmp")
+        try:  # se escribe aparte y se reemplaza: el panel nunca lee un archivo a medias
+            partial.write_text(json.dumps(status, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(partial, self.status_path)
+        except OSError:  # en Windows falla si el panel lo está leyendo; va en la próxima vuelta
+            pass
+
+    def start_status(self, port: int | None = None, every: float = 2.0) -> Callable[[], None]:
+        """Escribe el estado cada ``every`` segundos en otro hilo, también mientras analiza.
+
+        Devuelve la función que lo detiene; al detenerse deja el estado marcado como detenido.
+        """
+        stop = threading.Event()
+
+        def loop() -> None:
+            while not stop.is_set():
+                self.write_status(port=port)
+                stop.wait(every)
+            self.write_status(port=port, stopped=True)
+
+        thread = threading.Thread(target=loop, name="deeplung-estado", daemon=True)
+        thread.start()
+
+        def stop_writer() -> None:
+            stop.set()
+            thread.join(timeout=10)
+
+        return stop_writer
 
 
 def _records(detections: pd.DataFrame) -> list[dict]:

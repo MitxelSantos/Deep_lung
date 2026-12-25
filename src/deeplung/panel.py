@@ -25,6 +25,7 @@ from deeplung.evaluate import CPM_FP_RATES, froc, match_scan
 ROOT = Path(__file__).resolve().parents[2]
 RUNS = ROOT / "outputs/runs"
 DETECTOR = ROOT / "outputs/detector"
+OUTPUTS = ROOT / "outputs"  # el nodo de investigación escribe en outputs/nodo*
 ANNOTATIONS = ROOT / "data/external/luna16/evaluation/evaluationScript/annotations"
 
 
@@ -463,6 +464,89 @@ def render_slice(
             ty = py + r - 14 if mark.get("below") else py - r - 4
             draw.text((px + r + 4, ty), mark["text"], fill=mark["color"], font=font)
     return image
+
+
+# Nodo de investigación (scripts/nodo_investigacion.py). Solo seudónimos y conteos.
+
+NODE_LOG_COLUMNS = [
+    "completada",
+    "seudonimo",
+    "cortes",
+    "estado",
+    "motivo",
+    "segundos",
+    "detecciones",
+    "detecciones_05",
+]
+NODE_ALIVE_SECONDS = 10  # el nodo escribe su estado cada 2 s
+
+
+@dataclass
+class NodeState:
+    name: str
+    status: dict | None  # estado.json; None si el nodo nunca lo escribió
+    log: pd.DataFrame  # registro.csv, lo más reciente primero
+    reception: list[tuple[str, int]] = field(default_factory=list)  # (serie, cortes) en disco
+    processing: list[str] = field(default_factory=list)
+
+    @property
+    def alive(self) -> bool:
+        status = self.status
+        return bool(
+            status
+            and not status.get("detenido")
+            and time.time() - float(status.get("actualizado", 0)) < NODE_ALIVE_SECONDS
+        )
+
+
+def list_nodes(root: Path | None = None) -> list[str]:
+    """Carpetas del nodo dentro de outputs/: la de uso normal (nodo) primero."""
+    root = OUTPUTS if root is None else root
+    found = [
+        d.name
+        for d in root.glob("nodo*")
+        if d.is_dir()
+        and any((d / n).exists() for n in ("registro.csv", "estado.json", "recepcion"))
+    ]
+    return sorted(found, key=lambda name: (name != "nodo", name))
+
+
+def load_node(name: str, root: Path | None = None) -> NodeState:
+    folder = (OUTPUTS if root is None else root) / name
+    try:
+        log = pd.read_csv(folder / "registro.csv", dtype={"seudonimo": str, "motivo": str})
+    except (FileNotFoundError, pd.errors.EmptyDataError):
+        log = pd.DataFrame(columns=NODE_LOG_COLUMNS)
+    log["motivo"] = log["motivo"].fillna("")
+    reception = [
+        (d.name, sum(1 for _ in d.glob("*.dcm")))
+        for d in sorted((folder / "recepcion").glob("*"))
+        if d.is_dir()
+    ]
+    processing = [
+        d.name.split("_")[0] for d in sorted((folder / "procesando").glob("*")) if d.is_dir()
+    ]
+    return NodeState(
+        name=name,
+        status=_json(folder / "estado.json"),
+        log=log.iloc[::-1].reset_index(drop=True),
+        reception=reception,
+        processing=processing,
+    )
+
+
+def node_result(name: str, pseudonym: str, completed: str, root: Path | None = None) -> dict | None:
+    """El JSON de un análisis del registro (la misma serie puede tener varios)."""
+    folder = (OUTPUTS if root is None else root) / name / "resultados"
+    for path in sorted(folder.glob(f"{pseudonym}*.json")):
+        result = _json(path)
+        if (
+            result
+            and result.get("seudonimo") == pseudonym
+            and result.get("completada") == completed
+        ):
+            return result
+    return None
 
 
 def format_duration(seconds: float | None) -> str:

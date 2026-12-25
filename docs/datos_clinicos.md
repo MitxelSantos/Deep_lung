@@ -117,6 +117,7 @@ sin pérdida dieron las mismas detecciones que la corrida de evaluación. Lo que
 - **Analiza de a una serie**, con el mismo lector y el mismo detector del panel, y guarda las
   detecciones con y sin la corrección de posición.
 - **Retoma lo pendiente** si el nodo se apaga a mitad de una recepción o de un análisis.
+- **Se sigue desde el panel**, en la página «Nodo de investigación», que lee el estado que el nodo escribe cada 2 segundos (`estado.json`): solo seudónimos, conteos y tiempos, nunca valores de los DICOM.
 
 Protecciones:
 

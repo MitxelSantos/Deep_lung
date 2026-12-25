@@ -228,6 +228,37 @@ def test_the_live_view_renders(start, tmp_path):
     assert "En recepción" in text and "analizada" in text
 
 
+def test_the_live_status_for_the_panel_has_only_pseudonyms_and_counts(start, tmp_path):
+    import time
+
+    from deeplung import panel
+
+    uid = write_series(tmp_path / "envio")
+    write_series(tmp_path / "con_nombre", patient="Perez^Juan")
+    node, port, _ = start()
+    send(tmp_path / "envio", port)
+    send(tmp_path / "con_nombre", port)
+    stop = node.start_status(port=port, every=0.05)
+    deadline = time.time() + 10
+    while not node.status_path.exists() and time.time() < deadline:
+        time.sleep(0.05)
+    status = json.loads(node.status_path.read_text(encoding="utf-8"))
+    assert not status["detenido"] and status["puerto"] == port
+    assert status["pendientes"][0]["serie"] == nodo.pseudonym(node.key, uid)
+    assert status["pendientes"][0]["cortes"] == 20
+    counts = status["conteos"]
+    assert counts["recibidos"] == 20
+    assert sum(n for k, n in counts.items() if k.startswith("rechazados")) == 20
+    assert panel.load_node("nodo", root=tmp_path).alive
+
+    stop()  # al detenerse queda marcado, y el panel lo ve detenido
+    text = node.status_path.read_text(encoding="utf-8")
+    assert json.loads(text)["detenido"]
+    assert uid not in text and "Perez" not in text
+    state = panel.load_node("nodo", root=tmp_path)
+    assert not state.alive and state.reception == [(nodo.pseudonym(node.key, uid), 20)]
+
+
 def test_the_sender_script_refuses_identified_studies_outside_the_hospital(start, tmp_path):
     write_series(tmp_path / "envio", n=3, patient="Paciente^Real")
     node, port, _ = start()

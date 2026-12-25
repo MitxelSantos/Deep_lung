@@ -165,11 +165,12 @@ cualquier otro DICOM con esos campos sigue bloqueado fuera del hospital.
 
 ## Panel
 
-Un panel de Streamlit lee `outputs/` y se actualiza solo. Tiene tres páginas:
+Un panel de Streamlit lee `outputs/` y se actualiza solo. Tiene cuatro páginas:
 
 | Página | Qué muestra |
 |---|---|
 | **Analizar estudio** | Corre el detector con la corrección sobre un estudio nuevo (un `.mhd` o una carpeta DICOM, por ruta o subido) y muestra los candidatos en el visor. El análisis corre en segundo plano: se puede cambiar de pestaña y el resultado espera |
+| **Nodo de investigación** | En vivo, lo que el nodo recibe por la red DICOM: si está activo, la serie que analiza, lo que tiene en recepción, los cortes rechazados por motivo y cada resultado con sus detecciones. Solo seudónimos y conteos |
 | **Evaluación del detector** | Estudios hechos, tiempo restante, FROC y CPM, sensibilidad por tamaño y un visor con los nódulos anotados y las detecciones |
 | **Entrenamiento** | Curvas de pérdida y AUC por época y fold, y la comparación entre corridas |
 
@@ -478,7 +479,7 @@ python scripts\enviar_dicom.py data\lidc_idri\<serie> data\lidc_comprimido\jpeg_
 ```
 
 Cada serie deja `outputs\nodo\resultados\<seudónimo>.json`, con las detecciones con y sin la
-corrección de posición, y una fila en `outputs\nodo\registro.csv`.
+corrección de posición, y una fila en `outputs\nodo\registro.csv`. Mientras corre, el nodo escribe cada 2 segundos `outputs\nodo\estado.json`, que lee la página «Nodo de investigación» del panel.
 
 </details>
 
