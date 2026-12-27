@@ -19,6 +19,14 @@ import tabla_ctp_prueba as tabla  # noqa: E402
 
 CTP = ROOT / "docker" / "ctp"
 
+# El perfil y la configuración de CTP son archivos del repositorio, no de la imagen del proyecto:
+# dentro del contenedor de pruebas no están y esas pruebas se saltan (la integración continua
+# las corre fuera del contenedor y construye la imagen de CTP aparte).
+needs_ctp_files = pytest.mark.skipif(
+    not (CTP / "config.xml").exists() or not (ROOT / "docker-compose.yml").exists(),
+    reason="sin docker/ctp ni docker-compose.yml (por ejemplo, dentro de la imagen)",
+)
+
 
 def rules() -> dict[str, str]:
     """Palabra clave DICOM de cada regla <e> del perfil y su script."""
@@ -30,6 +38,7 @@ def rules() -> dict[str, str]:
     return found
 
 
+@needs_ctp_files
 def test_the_profile_is_a_white_list_that_drops_private_groups():
     script = ET.parse(CTP / "deeplung-anonimizador.script").getroot()
     removes = {r.get("t"): r.get("en") for r in script.iter("r")}
@@ -37,6 +46,7 @@ def test_the_profile_is_a_white_list_that_drops_private_groups():
     assert not [k for k in script.iter("k") if k.get("en") == "T"], "no conserva grupos enteros"
 
 
+@needs_ctp_files
 def test_identity_comes_from_the_custodian_table_and_the_rest_is_emptied():
     found = rules()
     assert "@lookup" in found["PatientName"] and "@lookup" in found["PatientID"]
@@ -47,6 +57,7 @@ def test_identity_comes_from_the_custodian_table_and_the_rest_is_emptied():
         assert found[keyword] == "@empty()", keyword
 
 
+@needs_ctp_files
 def test_every_instance_uid_is_regenerated():
     found = rules()
     for keyword in (
@@ -59,6 +70,7 @@ def test_every_instance_uid_is_regenerated():
     assert found["SOPClassUID"] == "@keep()"  # la clase de imagen no identifica a nadie
 
 
+@needs_ctp_files
 def test_the_configuration_matches_the_node_of_the_chain():
     config = ET.parse(CTP / "config.xml").getroot()
     stages = {s.get("class").rsplit(".", 1)[1]: s for s in config.iter() if s.get("class")}
