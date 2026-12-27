@@ -11,6 +11,7 @@
 #   $env:PANEL_PUERTO = "8502"; docker compose up panel   # si el 8501 ya está ocupado
 #   docker compose up mlflow                        # corridas en http://127.0.0.1:5000
 #   docker compose up nodo                          # nodo de investigación en 127.0.0.1:11112
+#   docker compose --profile cadena up ctp nodo_cadena   # cadena CTP -> nodo, 127.0.0.1:1104
 #
 # Los datos se montan solo para lectura. Lo único que se escribe es outputs/.
 
@@ -86,6 +87,41 @@ services:
     command: ["--permitidos", "PACS_SIMULADO"]
     ports:
       - "127.0.0.1:${NODO_PUERTO:-11112}:11112"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  # Cadena de prueba de la anonimización, solo con series públicas (perfil «cadena»):
+  #   PACS simulado (en este equipo) -> ctp (anonimiza) -> nodo_cadena (analiza)
+  # Antes: la tabla de correspondencia de prueba con scripts/tabla_ctp_prueba.py. CTP guarda
+  # una copia de lo anonimizado en outputs/cadena_ctp/ctp/anonimizados, para pasarla por
+  # scripts/verificar_anonimizacion.py, y lo que no pudo anonimizar en .../cuarentena.
+  # Ver docs/datos_clinicos.md.
+  ctp:
+    profiles: ["cadena"]
+    build: docker/ctp
+    image: deeplung-ctp
+    volumes:
+      - ./outputs/cadena_ctp/tabla:/opt/CTP/tabla:ro
+      - ./outputs/cadena_ctp/ctp:/salida
+    ports:
+      - "127.0.0.1:${CTP_PUERTO:-1104}:1104"  # solo desde este equipo
+    depends_on: [nodo_cadena]
+
+  nodo_cadena:
+    profiles: ["cadena"]
+    image: deeplung
+    volumes:
+      - ./data:/app/data:ro
+      - ./outputs:/app/outputs
+    tty: true
+    # No publica su puerto: solo CTP le envía, por la red interna de Docker
+    entrypoint: ["python", "scripts/nodo_investigacion.py", "--direccion", "0.0.0.0"]
+    command: ["--permitidos", "CTP_DEEPLUNG", "--carpeta", "outputs/cadena_ctp/nodo"]
     deploy:
       resources:
         reservations:

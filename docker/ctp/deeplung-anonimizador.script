@@ -1,0 +1,70 @@
+<!--
+  Perfil de anonimización de CTP para Deep Lung, escrito para el protocolo de anonimización
+  (tabla «Grupo de campos / Acción»). Funciona como lista blanca: «Remove unchecked elements»
+  borra todo campo que no esté en esta lista, también las secuencias, y «Remove private groups»
+  borra los grupos privados. CTP conserva siempre el grupo 0028 (descripción de la imagen) y los
+  píxeles (7FE0).
+
+  - Nombre y documento: el código del paciente (DL-P0001) sale de la tabla de correspondencia
+    del custodio. Un paciente que no está en la tabla va a cuarentena y no sigue.
+  - Fechas, horas, números de acceso y de estudio, personas e instituciones: se vacían o no pasan.
+  - UID de estudio, serie, imagen y marco de referencia: nuevos, con la raíz UIDROOT. Para la
+    prueba se usa 2.25; en el hospital, la raíz propia del hospital.
+  - Edad y sexo, fabricante, modelo y la geometría de los cortes: se conservan. 90 años o más
+    se escribe 090Y.
+  - Descripciones y otros textos libres: no pasan.
+
+  Códigos DICOM del método: 113100 (perfil básico de PS3.15) y 113108 (conservar edad y sexo).
+-->
+<script>
+ <p t="UIDROOT">2.25</p>
+ <p t="PROFILENAME">Deep Lung</p>
+
+ <!-- Identidad: código del protocolo, nada más -->
+ <e en="T" t="00100010" n="PatientName">@lookup(PatientID,ptid)</e>
+ <e en="T" t="00100020" n="PatientID">@lookup(this,ptid)</e>
+ <e en="T" t="00100030" n="PatientBirthDate">@empty()</e>
+ <e en="T" t="00100040" n="PatientSex">@keep()</e>
+ <e en="T" t="00101010" n="PatientAge">@if(this,greaterthan,"89"){090Y}{@contents(this)}</e>
+ <e en="T" t="00120062" n="PatientIdentityRemoved">@always()YES</e>
+ <e en="T" t="00120063" n="DeidentificationMethod">@always()Deep Lung CTP: PS3.15 Basic Profile, Retain Patient Chars</e>
+ <e en="T" t="00120064" n="DeIdentificationMethodCodeSeq">113100/113108</e>
+
+ <!-- Estudio y serie: fechas y números vacíos (son obligatorios, pueden ir vacíos) -->
+ <e en="T" t="00080005" n="SpecificCharacterSet">@keep()</e>
+ <e en="T" t="00080008" n="ImageType">@keep()</e>
+ <e en="T" t="00080016" n="SOPClassUID">@keep()</e>
+ <e en="T" t="00080018" n="SOPInstanceUID">@hashuid(@UIDROOT,this)</e>
+ <e en="T" t="00080020" n="StudyDate">@empty()</e>
+ <e en="T" t="00080030" n="StudyTime">@empty()</e>
+ <e en="T" t="00080050" n="AccessionNumber">@empty()</e>
+ <e en="T" t="00080060" n="Modality">@keep()</e>
+ <e en="T" t="00080070" n="Manufacturer">@keep()</e>
+ <e en="T" t="00080090" n="ReferringPhysicianName">@empty()</e>
+ <e en="T" t="00081090" n="ManufacturerModelName">@keep()</e>
+ <e en="T" t="0020000d" n="StudyInstanceUID">@hashuid(@UIDROOT,this)</e>
+ <e en="T" t="0020000e" n="SeriesInstanceUID">@hashuid(@UIDROOT,this)</e>
+ <e en="T" t="00200010" n="StudyID">@empty()</e>
+ <e en="T" t="00200011" n="SeriesNumber">@keep()</e>
+ <e en="T" t="00200012" n="AcquisitionNumber">@keep()</e>
+ <e en="T" t="00200013" n="InstanceNumber">@keep()</e>
+
+ <!-- Geometría y adquisición: el detector las necesita -->
+ <e en="T" t="00180050" n="SliceThickness">@keep()</e>
+ <e en="T" t="00180060" n="KVP">@keep()</e>
+ <e en="T" t="00180088" n="SpacingBetweenSlices">@keep()</e>
+ <e en="T" t="00181210" n="ConvolutionKernel">@keep()</e>
+ <e en="T" t="00185100" n="PatientPosition">@keep()</e>
+ <e en="T" t="00200020" n="PatientOrientation">@keep()</e>
+ <e en="T" t="00200032" n="ImagePositionPatient">@keep()</e>
+ <e en="T" t="00200037" n="ImageOrientationPatient">@keep()</e>
+ <e en="T" t="00200052" n="FrameOfReferenceUID">@hashuid(@UIDROOT,this)</e>
+ <e en="T" t="00201040" n="PositionReferenceIndicator">@empty()</e>
+ <e en="T" t="00201041" n="SliceLocation">@keep()</e>
+ <e en="T" t="00280303" n="LongitudinalTemporalInformationModified">@always()REMOVED</e>
+
+ <r en="T" t="unspecifiedelements">Remove unchecked elements</r>
+ <r en="T" t="privategroups">Remove private groups</r>
+ <r en="T" t="curves">Remove curves</r>
+ <r en="T" t="overlays">Remove overlays</r>
+</script>

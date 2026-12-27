@@ -77,6 +77,25 @@ def test_problems_are_reported_by_name_and_count_never_by_value(tmp_path, capsys
         assert secret not in text
 
 
+@pytest.mark.parametrize(
+    ("value", "accepted"),
+    [
+        ("DL-P0001", True),
+        ("DL-P123456", True),
+        ("DL-P0001 Juan", False),
+        ("1110456789", False),
+        ("DL-P01", False),
+    ],
+)
+def test_only_the_protocol_patient_code_is_accepted(tmp_path, value, accepted):
+    """El protocolo pone el código DL-P0001 en PatientID y PatientName; nada más pasa."""
+    path = make_file(
+        tmp_path, "x.dcm", generate_uid(prefix=ROOT), PatientID=value, PatientName=value
+    )
+    found = audit_dataset(pydicom.dcmread(path), [ROOT])["identidad"]
+    assert (found == []) is accepted, found
+
+
 def test_a_root_that_only_starts_the_same_is_not_accepted():
     ds = Dataset()
     ds.StudyInstanceUID = "1.2.34.5"

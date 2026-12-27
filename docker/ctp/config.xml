@@ -1,0 +1,54 @@
+<!--
+  Configuración de CTP para la cadena de prueba de Deep Lung.
+
+  Recibe por DICOM solo del PACS simulado, anonimiza con el perfil del protocolo, guarda una
+  copia de lo anonimizado para pasarla por scripts/verificar_anonimizacion.py y la envía al nodo
+  de investigación. Lo que no se pueda anonimizar (por ejemplo, un paciente que no está en la
+  tabla de correspondencia) queda en cuarentena y no sigue.
+
+  En el hospital, y solo con el aval: <accept callingAET> con el AE Title del PACS, el envío
+  con el AE Title y la IP del nodo, y la cuarentena dentro de la estación de anonimización,
+  porque ahí quedan estudios sin anonimizar. CTP no cifra sus conexiones DICOM.
+-->
+<Configuration>
+
+   <!-- Interfaz web de CTP: dentro del contenedor, sin publicar -->
+   <Server port="8080" />
+
+   <Pipeline name="Anonimizacion Deep Lung">
+
+      <ImportService
+         name="Recepcion DICOM"
+         class="org.rsna.ctp.stdstages.DicomImportService"
+         root="roots/recepcion"
+         port="1104"
+         logConnections="rejected"
+         quarantine="/salida/cuarentena/recepcion">
+         <accept callingAET="PACS_SIMULADO" />
+      </ImportService>
+
+      <DicomAnonymizer
+         name="Anonimizador"
+         class="org.rsna.ctp.stdstages.DicomAnonymizer"
+         root="roots/anonimizador"
+         script="scripts/deeplung-anonimizador.script"
+         lookupTable="tabla/tabla_correspondencia.properties"
+         quarantine="/salida/cuarentena/anonimizador" />
+
+      <StorageService
+         name="Copia para verificar"
+         class="org.rsna.ctp.stdstages.DirectoryStorageService"
+         root="/salida/anonimizados"
+         setStandardExtensions="yes"
+         quarantine="/salida/cuarentena/copia" />
+
+      <ExportService
+         name="Envio al nodo"
+         class="org.rsna.ctp.stdstages.DicomExportService"
+         root="roots/envio"
+         url="dicom://DEEPLUNG:CTP_DEEPLUNG@nodo_cadena:11112"
+         quarantine="/salida/cuarentena/envio" />
+
+   </Pipeline>
+
+</Configuration>

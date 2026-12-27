@@ -7,6 +7,7 @@ de anonimización. Ver docs/datos_clinicos.md.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 
 IDENTIFYING_KEYWORDS = frozenset(
@@ -23,6 +24,13 @@ IDENTIFYING_KEYWORDS = frozenset(
     StudyComments ImageComments
     """.split()
 )
+
+
+# Código de paciente del protocolo de anonimización (DL-P0001): el anonimizador lo escribe en
+# PatientID y PatientName en lugar del nombre y el documento. Solo se acepta el código completo,
+# así que «DL-P0001 Juan» o un documento siguen marcándose.
+STUDY_CODE = re.compile(r"DL-P\d{4,6}")
+STUDY_CODE_KEYWORDS = frozenset({"PatientID", "PatientName"})
 
 
 class PrivacyError(RuntimeError):
@@ -100,7 +108,9 @@ def remaining_identifiers(dataset) -> list[str]:
         if element.tag.is_private:
             found.add("PrivateTag")
         elif element.keyword in IDENTIFYING_KEYWORDS:
-            found.add(element.keyword)
+            code = element.keyword in STUDY_CODE_KEYWORDS
+            if not (code and STUDY_CODE.fullmatch(str(element.value).strip())):
+                found.add(element.keyword)
         elif element.keyword == "BurnedInAnnotation" and str(element.value).upper() != "NO":
             found.add("BurnedInAnnotation")
     return sorted(found)

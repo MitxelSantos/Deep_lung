@@ -32,3 +32,18 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8501/_stcore/health && break; sleep 2; done
           curl -sf http://127.0.0.1:8501/_stcore/health
           docker rm -f panel
+      - name: El anonimizador CTP se construye y responde por DICOM
+        run: |
+          docker build -t deeplung-ctp docker/ctp
+          docker run -d --name ctp -p 127.0.0.1:1104:1104 deeplung-ctp
+          ok=0
+          for i in $(seq 1 30); do
+            if docker run --rm --network host deeplung:cpu \
+                python scripts/enviar_dicom.py --eco --puerto 1104 --ae-destino CTP; then
+              ok=1; break
+            fi
+            sleep 2
+          done
+          docker logs ctp | tail -20
+          docker rm -f ctp
+          test "$ok" = 1

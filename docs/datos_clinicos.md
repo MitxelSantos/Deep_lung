@@ -44,7 +44,8 @@ evaluación con pacientes ocurren allí. El equipo del hospital necesitará una 
 - `scripts/verificar_anonimizacion.py` es la segunda revisión que corre el custodio sobre una
   carpeta ya anonimizada, dentro del hospital. Rechaza una serie si conserva campos de identidad
   o privados, si tiene UID sin regenerar (que no empiezan con la raíz del anonimizador, `--raiz`)
-  o si no es una serie axial original de TC. Lista para revisar a mano el texto libre y la falta
+  o si no es una serie axial original de TC. En PatientID y PatientName solo acepta el código
+  completo del protocolo (`DL-P0001`); cualquier otro valor, o el código con algo más, se marca. Lista para revisar a mano el texto libre y la falta
   de `PatientIdentityRemoved=YES`. El informe da nombres de campos y conteos, nunca valores, UID
   ni rutas (salvo `--mostrar-rutas`), y sirve para el acta. No sustituye la revisión visual del
   texto escrito sobre la imagen.
@@ -56,8 +57,9 @@ evaluación con pacientes ocurren allí. El equipo del hospital necesitará una 
   temporal se borra enseguida; no se guarda en disco ni en `outputs/`.
 - Los errores no muestran identificadores ni valores.
 
-**No controla** los UID ni el texto escrito sobre la imagen. Eso requiere el protocolo de
-anonimización y revisión humana.
+**El código no anonimiza**: eso lo hace una herramienta reconocida, como CTP (ver «Anonimización
+con CTP»), y el verificador es la segunda revisión. Tampoco controla el texto escrito sobre la
+imagen, que requiere revisión humana.
 
 ## Formato de las etiquetas para entrenar el detector
 
@@ -171,6 +173,77 @@ Se probó en este equipo con certificados de prueba (`scripts/certificados_prueb
 simulado, una serie de LIDC-IDRI de 109 cortes dio las mismas detecciones que sin cifrar. Las
 pruebas automáticas comprueban que se rechazan las conexiones sin cifrar, sin certificado, con
 un certificado de otra autoridad, hacia un nodo de otra autoridad o con otro nombre de nodo.
+
+### Anonimización con CTP (cadena de prueba)
+
+El protocolo propone RSNA CTP como anonimizador (licencia RSNA-MIRC Public License 2.0, que
+permite usarlo y modificarlo conservando sus avisos). La configuración está en `docker/ctp/`:
+
+- `Dockerfile`: Java 21 (eclipse-temurin) y el instalador de CTP descargado de su repositorio en
+  un commit fijo (`dc89901`, del 31 de octubre de 2025), con su huella sha256. El instalador no
+  se guarda en este repositorio.
+- `config.xml`: recibe por DICOM solo del AE Title permitido, anonimiza, guarda una copia de lo
+  anonimizado para el verificador y la envía al nodo. Lo que no se puede anonimizar queda en
+  cuarentena y no sigue.
+- `deeplung-anonimizador.script`: perfil de **lista blanca**. Solo pasan la geometría, los
+  datos de la imagen, el sexo, la edad (90 o más se escribe 090Y), el fabricante, el modelo y
+  los parámetros de adquisición. Las fechas y los campos del estudio quedan vacíos, los grupos
+  privados, curvas y superposiciones se borran, y cada UID se regenera con `@hashuid`. El nombre
+  y el documento se reemplazan por el código `DL-P` de la tabla de correspondencia; un paciente
+  que no está en la tabla va a la cuarentena. Marca `PatientIdentityRemoved=YES` y los códigos
+  del método (113100 y 113108). El perfil de ejemplo de CTP corre las fechas en lugar de
+  borrarlas, por eso no se usa.
+
+Se probó en este equipo con la cadena completa: PACS simulado, CTP en un contenedor y el nodo
+en otro, conectado solo a la red interna de Docker. Se enviaron 4 series de LIDC-IDRI (GE,
+Philips y Siemens) y una copia de 5 cortes con la edad cambiada a 93 años:
+
+| Comprobación | Resultado |
+|---|---|
+| Recepción | 607 cortes del PACS simulado, todos aceptados |
+| Tabla de correspondencia | 3 pacientes con su código; la cuarta serie, de un paciente que no estaba, quedó entera en la cuarentena (117 cortes) y no llegó al nodo |
+| Verificación de la copia | 4 de 4 series aprobadas (490 archivos): código `DL-P` en el nombre y el documento, fechas vacías, sin campos privados, UID regenerados y la marca de anonimización |
+| Edad | La copia con 93 años salió con 090Y; las demás conservan la suya |
+| Detecciones del nodo | Las mismas de la evaluación desde DICOM en las 3 series completas: el mismo número y la misma posición (0,0000 mm de diferencia). La copia de 5 cortes no se analiza porque el detector necesita al menos 16 |
+
+Lo que se aprendió de CTP, para el hospital:
+
+- **El AE Title no permitido no recibe error.** CTP le contesta que guardó los cortes y los
+  descarta en silencio; solo queda una línea «rejected» en su registro. El C-ECHO responde a
+  cualquiera. Por eso el firewall debe abrir su puerto solo para la IP del PACS, y conviene
+  revisar ese registro al configurar el envío.
+- **CTP no cifra sus conexiones DICOM**: ni su recepción ni su envío tienen TLS. En el hospital
+  hay dos salidas: instalar CTP y el nodo en el mismo equipo, o enviar del uno al otro por un
+  túnel cifrado (por ejemplo, stunnel) hacia el puerto TLS del nodo.
+- **La raíz de los UID de la prueba es 2.25**, la raíz genérica de UID derivados. En el hospital
+  conviene una raíz propia de la institución, y el verificador se corre con esa raíz en `--raiz`.
+- La cuarentena guarda estudios **sin anonimizar**: queda dentro de la estación de anonimización
+  y la vacía el custodio.
+- El nodo cierra a los 60 segundos una conexión de CTP que queda abierta sin uso; CTP lo anota
+  como «A-ABORT» en su registro y abre otra con el siguiente corte. No se pierde nada.
+
+```powershell
+# PowerShell, en la carpeta del repositorio y con el entorno activado
+$env:DEEPLUNG_DATOS = "D:\ruta\a\los\datos"
+
+# Tabla de correspondencia de prueba: un código DL-P por paciente de series públicas
+python scripts\tabla_ctp_prueba.py data\lidc_idri\<serie> data\lidc_idri\<otra>
+
+# Construir CTP y levantar la cadena: CTP en 127.0.0.1:1104, el nodo solo en la red interna
+docker compose --profile cadena build ctp
+docker compose --profile cadena up ctp nodo_cadena
+
+# Terminal 2: el PACS simulado envía a CTP
+python scripts\enviar_dicom.py data\lidc_idri\<serie> --puerto 1104 --ae-destino CTP
+
+# Verificar la copia que dejó CTP, con la raíz de UID del perfil
+python scripts\verificar_anonimizacion.py outputs\cadena_ctp\ctp\anonimizados --raiz 2.25
+
+# Detener la cadena
+docker compose --profile cadena down
+```
+
+La copia, la cuarentena y los resultados quedan en `outputs\cadena_ctp`, fuera de git.
 
 Lo que falta definir con el hospital está en el documento de preguntas para la reunión del
 PACS: el AE Title, la IP y el puerto de cada equipo, qué estudios se reenvían (solo TC de tórax)

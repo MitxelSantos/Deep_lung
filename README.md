@@ -28,7 +28,7 @@ cualquiera pueda repetir.
 | ¿Por qué pierde nódulos? | Sus cajas salen corridas **~1,8 mm** siempre hacia el mismo lado: un sesgo en los pesos publicados |
 | ¿Y corrigiendo ese sesgo? | CPM **0,915** (IC 95 % 0,860 a 0,964), los 112 nódulos encontrados, verificado con el script oficial |
 | ¿Funciona en otro hospital? | En LNDb el sesgo se repite y la misma corrección lo elimina: CPM de 0,267 a **0,447** (0,710 con acuerdo de dos lectores) |
-| ¿Puede recibir estudios de un PACS? | Hay un prototipo de nodo que los recibe por la red DICOM, corre el detector y no devuelve nada. Con un PACS simulado, 15 envíos en cinco formatos dieron las mismas detecciones que la evaluación, también por una conexión cifrada con TLS |
+| ¿Puede recibir estudios de un PACS? | Hay un prototipo de nodo que los recibe por la red DICOM, corre el detector y no devuelve nada. Con un PACS simulado, 15 envíos en cinco formatos dieron las mismas detecciones que la evaluación, también por una conexión cifrada con TLS y detrás del anonimizador CTP de RSNA |
 | ¿Lee bien el DICOM de un tomógrafo? | Sí: los 89 estudios de prueba, leídos desde el DICOM original de LIDC-IDRI (GE, Philips y Siemens), dan el mismo volumen y el mismo CPM que los `.mhd`, también comprimidos sin pérdida como en un PACS |
 
 ```mermaid
@@ -430,6 +430,9 @@ docker compose up mlflow
 # Nodo de investigación en 127.0.0.1:11112, con la GPU
 docker compose up nodo
 
+# Cadena de prueba: anonimizador CTP en 127.0.0.1:1104 y el nodo detrás, en la red interna
+docker compose --profile cadena up ctp nodo_cadena
+
 # Si el puerto ya está ocupado, elegir otro
 $env:PANEL_PUERTO = "8502"; docker compose up panel
 ```
@@ -446,7 +449,9 @@ Prototipo del equipo que, en la fase 4, recibiría dentro del hospital copias an
 las TC de tórax. Las recibe por la red DICOM (C-STORE), corre el detector y guarda el resultado
 con un seudónimo. Nada vuelve al PACS ni al radiólogo. Rechaza los estudios que conservan datos
 del paciente, solo acepta formatos sin pérdida y solo atiende a los equipos permitidos; el
-detalle está en [datos clínicos](docs/datos_clinicos.md#conexión-con-el-pacs).
+detalle está en [datos clínicos](docs/datos_clinicos.md#conexión-con-el-pacs), y la prueba
+con el anonimizador CTP de RSNA, en
+[anonimización con CTP](docs/datos_clinicos.md#anonimización-con-ctp-cadena-de-prueba).
 
 Se probó en este equipo con un PACS simulado (`scripts/enviar_dicom.py`) y el detector real en
 la GTX 1650. Se enviaron 3 series de LIDC-IDRI (una de GE, una de Philips y una de Siemens),
@@ -460,6 +465,7 @@ primero sin comprimir y después en los cuatro formatos sin pérdida, una tanda 
 | Tiempo | De 1 a 2,3 minutos por serie |
 | Privacidad | No quedó ningún DICOM en el nodo; el registro y los resultados solo llevan seudónimos |
 | Cifrado | Con TLS y el certificado del PACS simulado, una serie de 109 cortes dio las mismas detecciones que sin cifrar; sin certificado, o con uno de otra autoridad, la conexión se rechaza |
+| Detrás de CTP | Con la cadena PACS simulado, anonimizador CTP de RSNA y nodo, en Docker, las 4 series de la prueba pasaron el verificador de anonimización y las 3 completas dieron las mismas detecciones; un paciente fuera de la tabla de correspondencia quedó en la cuarentena de CTP |
 
 Las pruebas automáticas cubren lo demás con series sintéticas: un estudio con datos del paciente
 se rechaza sin escribirse en disco, también en un equipo del hospital; otro AE Title no entra;
@@ -495,6 +501,7 @@ corrección de posición, y una fila en `outputs\nodo\registro.csv`. Mientras co
 ```
 app/            panel de Streamlit (una página por archivo en app_pages/)
 configs/        configuraciones de entrenamiento y corrección del detector
+docker/ctp/     anonimizador CTP de RSNA para la cadena de prueba: imagen, configuración y perfil
 docs/           de la tesis a este proyecto, estado del arte y reglas para datos clínicos
 scripts/        detector, calibración, LNDb, comparación con el script oficial, MLflow,
                 anonimización, nodo de investigación, PACS simulado y certificados de prueba
